@@ -56,7 +56,7 @@ the new slave password.
 
 Settings, NUT Settings, Network UPS Tools Backend Switch; a change applies after a reinstall or reboot.
 
-| Choice | Unraid 7.3.4 and newer | Unraid 6.13 to 7.3.3 |
+| Choice | Unraid 7.3.4 and newer | Unraid before 7.3.4 |
 | --- | --- | --- |
 | default | NUT master 1c4ab78c6 (USB reconnect fix) | 2.8.5 |
 | former default | 2.8.5 | - |
