@@ -48,8 +48,9 @@ If the notice about published passwords appears, open Settings, NUT Settings, se
 passwords and press Apply. Other machines that use this server as their NUT server then need the new slave password.
 The `admin` account (used for NUT commands) is changed in `upsd.users` in the NUT Configuration Editor.
 
-Example: a server in netserver mode with the published passwords keeps shutting down on low battery after the update,
-but another server that followed it over the network loses the connection until both have the new slave password.
+Example: after the update, a server in netserver mode with the published passwords keeps monitoring its own UPS, but
+another server that follows it over the network cannot connect until the passwords are changed and that server uses
+the new slave password.
 
 ## Backends
 
