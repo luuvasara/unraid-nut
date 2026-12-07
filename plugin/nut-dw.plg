@@ -10,7 +10,7 @@
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
 <!ENTITY plgNAME "nut-plugin-2026.12.07a-x86_64-1">
-<!ENTITY plgMD5 "376d753cf937ff04f48099ad9841bdc2">
+<!ENTITY plgMD5 "26a8bd881d2fb09429276857fc0c5eee">
 <!ENTITY nutNEW    "nut-2.8.5.1711_g1c4ab78c6-x86_64-3_andrebrait">
 <!ENTITY nutNEWMD5 "ba6cb364ff039390c41da0a581069dc8">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
@@ -33,6 +33,7 @@
 - The plugin package is built with directories of mode 755. The 2026.10.27 package of the davidcoulson fork listed etc/ and usr/ as group-writable, which a Slackware package applies to the system folders.
 - New About tab with the version and the latest changes. An install or update shows what changed in a box.
 - Updates and support now come from github.com/luuvasara/unraid-nut.
+- Plugin packages of earlier versions are removed from the flash drive on install.
 ###2026.10.27 (davidcoulson fork)
 - fix: in full manual configuration mode the hidden GUI shutdown criteria no longer shut the server down on battery (notifications and hooks still run; upsmon.conf decides)
 - fix: the UPS name field accepts dots and underscores, and the UPS address field no longer rewrites hostnames and IPv6 addresses when the page loads
@@ -836,6 +837,14 @@ echo ""
 <FILE Run="/bin/bash">
 <INLINE>
 CONFIG=&plgPATH;/&name;.cfg
+
+# plugin packages of earlier versions on the flash drive; this version's stays (it is reinstalled from there at boot)
+for f in &plgPATH;/nut-plugin-*.txz &plgPATH;/nut-plugin-*.txz.md5; do
+    case "$f" in
+        */&plgNAME;.txz) ;;
+        *) [ -f "$f" ] &amp;&amp; rm -f "$f" ;;
+    esac
+done
 
 if [ -d /usr/local/emhttp/plugins/nut ]; then
     echo "Now removing the remaining parts of the previous NUT configuration layout..."

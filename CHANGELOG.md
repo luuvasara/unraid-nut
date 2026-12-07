@@ -13,5 +13,6 @@ Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg
 - The plugin package is built with directories of mode 755. The 2026.10.27 package of the davidcoulson fork listed etc/ and usr/ as group-writable, which a Slackware package applies to the system folders.
 - New About tab with the version and the latest changes. An install or update shows what changed in a box.
 - Updates and support now come from github.com/luuvasara/unraid-nut.
+- Plugin packages of earlier versions are removed from the flash drive on install.
 
 Earlier versions, by the original authors: the <CHANGES> block of plugin/nut-dw.plg.
