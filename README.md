@@ -26,7 +26,8 @@ and keeps its settings.
 
 davidcoulson's fork added, among others: safer shutdown with several UPSes, alerts on by default for low battery and
 lost communication, scheduled battery self-tests, editable UPS settings and a random admin password on new installs.
-Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+This fork's changes are in [CHANGELOG.md](CHANGELOG.md); earlier ones in the `<CHANGES>` block of
+[plugin/nut-dw.plg](plugin/nut-dw.plg).
 
 ## Install
 

@@ -86,7 +86,10 @@ ent plgMD5 "$(cut -d' ' -f1 "$PKG.md5")"
 php -r '$d=new DOMDocument(); exit(@$d->load($argv[1], LIBXML_NOENT) ? 0 : 1);' "$PLG" || { echo "FATAL: $PLG is not well-formed XML"; exit 1; }
 { echo "# Changelog"; echo
   echo "Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file."; echo
-  sed -e 's/^###/\n## /' <<<"$CHANGES" | sed '1{/^$/d}'
+  # this fork's versions (date plus letter); the earlier ones, by the original authors, stay in the .plg
+  awk '/^###/ { if ($0 !~ /^###[0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]$/) exit } { print }' <<<"$CHANGES" \
+    | sed -e 's/^###/\n## /' | sed '1{/^$/d}'
+  echo; echo "Earlier versions, by the original authors: the <CHANGES> block of plugin/nut-dw.plg."
 } >"$ROOT/CHANGELOG.md"
 echo "Built $OUT/$PKG"
 cat "$PKG.md5"
