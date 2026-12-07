@@ -43,7 +43,7 @@ Then Settings, NUT Settings: choose your UPS driver, set Start Network UPS Tools
 
 ## Updating from desertwitch's or davidcoulson's plugin
 
-Install the plugin URL above over the old one. Settings, UPS configuration files and the backend choice are kept.
+Install the plugin URL above over the old one. The settings and the backend choice are kept.
 If the notice about published passwords appears, open Settings, NUT Settings, set new NUT Monitor and NUT Slave
 passwords and press Apply. Other machines that use this server as their NUT server then need the new slave password.
 The `admin` account (used for NUT commands) is changed in `upsd.users` in the NUT Configuration Editor.
