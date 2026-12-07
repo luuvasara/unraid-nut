@@ -1,58 +1,92 @@
 #!/bin/bash
 #
-# Reproducible build of the nut-dw plugin package (archive/nut-plugin-<version>-x86_64-<build>.txz).
+# Package source/nut-dw as the plugin txz (archive/nut-plugin-<VERSION>-x86_64-1.txz), write its .md5 and put the name
+# and checksum into plugin/nut-dw.plg. Run on a workstation, never on a server.
 #
-# Usage: build/build-plugin.sh <version> [build] [ssh-target]
-#   e.g. build/build-plugin.sh 2026.10.24
-#        build/build-plugin.sh 2026.10.24 1 root@unraid
+# Usage: build/build-plugin.sh            (the version is the .plg's &version;)
 #
-# The package is made from source/nut-dw with Slackware's own makepkg, which every Unraid host
-# has (/sbin/makepkg). It runs on the host given as ssh target (default root@unraid, or
-# $NUT_BUILD_HOST), under /tmp there; nothing is installed and the temp directory is removed.
+# Adds to the package: the About tab (build/about.page.in), the release notes (kit/changes.txt, from the .plg's
+# <CHANGES>), the kit's About and install-message scripts, and LICENSE. Writes CHANGELOG.md from <CHANGES>.
+# Modes come from git (executable bit), never from the build umask: directories 755, files 644 or 755. The archive
+# root is checked, because a Slackware package extracts ./ over /.
+# installpkg runs install/doinst.sh only when the archive lists it as "install/doinst.sh" (not "./install/..."):
+# the members are renamed accordingly and the listing is checked.
 #
-# Why makepkg and not tar: installpkg only runs install/doinst.sh when the package lists it as
-# exactly "install/doinst.sh". An archive made with "tar -C source/nut-dw -cJf ... ." lists
-# "./install/doinst.sh" instead, so doinst.sh is silently skipped. On a running system that goes
-# unnoticed (/etc/nut is already populated), but after a reboot /etc/nut stays empty and NUT
-# cannot start ("Can't open /etc/nut/ups.conf"). The layout check below refuses such a package.
-#
-# The result (+ .md5) lands in archive/. Update plgNAME/plgMD5/version in plugin/nut-dw.plg.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+PLG="$ROOT/plugin/nut-dw.plg"
+VERSION=$(sed -n 's/^<!ENTITY version *"\([^"]*\)">.*/\1/p' "$PLG")
+[[ $VERSION =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]?$ ]] || { echo "FATAL: version $VERSION is not YYYY.MM.DD[a-z]"; exit 1; }
+OUT="$ROOT/archive"
+PKG="nut-plugin-${VERSION}-x86_64-1.txz"
+P=usr/local/emhttp/plugins/nut-dw
 
-VER=$1; BUILD=${2:-1}; HOST=${3:-${NUT_BUILD_HOST:-root@unraid}}
-[[ "$VER" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]?$ ]] && [[ "$BUILD" =~ ^[0-9]+$ ]] || { sed -n '3,6p' "$0"; exit 1; }
+# every package the .plg downloads must be in packages/ with the md5 the .plg names
+while read -r name md5; do
+  f="$ROOT/packages/$name"
+  [ -s "$f" ] || { echo "FATAL: packages/$name missing"; exit 1; }
+  [ "$(md5sum "$f" | cut -d' ' -f1)" = "$md5" ] || { echo "FATAL: md5 of packages/$name differs from the .plg"; exit 1; }
+done < <(php -r '
+  $d = new DOMDocument(); $d->load($argv[1], LIBXML_NOENT);
+  foreach ($d->getElementsByTagName("FILE") as $f) {
+    $u = $f->getElementsByTagName("URL")->item(0); $m = $f->getElementsByTagName("MD5")->item(0);
+    if ($u && $m && strpos($u->textContent, "/packages/") !== false) echo basename($u->textContent), " ", trim($m->textContent), "\n";
+  }' "$PLG")
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
-SRC="$ROOT/source/nut-dw"; OUT="$ROOT/archive"
-PKG="nut-plugin-$VER-x86_64-$BUILD.txz"
-[ -f "$SRC/install/doinst.sh" ] || { echo "missing $SRC/install/doinst.sh"; exit 1; }
-[ -e "$OUT/$PKG" ] && { echo "$OUT/$PKG already exists; bump the version or build number"; exit 1; }
+CHANGES=$("$ROOT/kit/bin/changes-from-plg.sh" "$PLG" | grep -E '^(###[0-9]|- )')
+TOP=$(sed -n '1s/^###//p' <<<"$CHANGES")
+[ "$TOP" = "$VERSION" ] || { echo "FATAL: <CHANGES> starts with $TOP, not $VERSION"; exit 1; }
+if LC_ALL=C grep -nP '[^\x00-\x7F]' <<<"$CHANGES"; then echo "FATAL: <CHANGES> must be ASCII (install output)"; exit 1; fi
 
-W=$(ssh "$HOST" mktemp -d /tmp/nut-plugin-build.XXXXXX) || exit 1
-trap 'ssh "$HOST" "rm -rf $W"' EXIT
+ST=$(mktemp -d "$ROOT/.build.XXXXXX"); trap 'rm -rf "$ST"' EXIT
+chmod 755 "$ST"
+UNTRACKED=$(git -C "$ROOT" ls-files --others --exclude-standard -- source)
+[ -z "$UNTRACKED" ] || { echo "FATAL: untracked files under source/:"; echo "$UNTRACKED"; exit 1; }
+(cd "$ROOT/source/nut-dw" && git ls-files -z --cached -- . | xargs -0 cp --parents -t "$ST/")
+find "$ST" -type d -exec chmod 755 {} +
+find "$ST" -type f -exec chmod 644 {} +
+while read -r mode path; do
+  [ "$mode" = 100755 ] && chmod 755 "$ST/${path#source/nut-dw/}"
+done < <(git -C "$ROOT" ls-files -s -- source/nut-dw | awk '{print $1, $4}')
+mkdir -p "$ST/$P/kit"
+cp "$ROOT"/kit/runtime/{about.js,about.css,changes.php,install-notes.sh} "$ST/$P/kit/"
+sed -i "s|@@TITLE@@|NUT for Unraid|g" "$ST/$P/kit/install-notes.sh"
+printf '%s\n' "$CHANGES" >"$ST/$P/kit/changes.txt"
+cp "$HERE/about.page.in" "$ST/$P/NUTabout.page"
+cp "$ROOT/LICENSE-GPL2" "$ST/$P/LICENSE"
+find "$ST/$P/kit" -type d -exec chmod 755 {} +
+chmod 644 "$ST/$P/kit"/* "$ST/$P/NUTabout.page" "$ST/$P/LICENSE"
+chmod 755 "$ST/$P/kit/install-notes.sh"
+while IFS= read -r -d '' f; do
+  case $(sed -n 1p "$f") in *bash*|*/sh*) bash -n "$f" ;; esac
+done < <(find "$ST" -type f -perm -u+x -print0)
+while IFS= read -r -d '' f; do
+  L=$(php -d short_open_tag=1 -l "$f" 2>&1) || { echo "FATAL: php -l failed: $L"; exit 1; }
+done < <(find "$ST/$P" \( -name '*.page' -o -name '*.php' \) -print0)
 
-# ship the tree (COPYFILE_DISABLE keeps macOS ._ metadata files out), then let makepkg pack it
-# as root:root; -l n: no symlink->doinst conversion, -c n: keep the modes as they are in git
-# Both ends of the pipe are checked: a local tar error (e.g. an unreadable file) can still produce
-# a well-formed but incomplete stream that the remote side would happily pack.
-COPYFILE_DISABLE=1 tar -C "$SRC" -cf - . | ssh "$HOST" "mkdir $W/tree && tar -C $W/tree -xf - \
-    && chown -R root:root $W/tree && cd $W/tree && makepkg -l n -c n $W/$PKG >/dev/null 2>&1"
-ST=("${PIPESTATUS[@]}")
-[ "${ST[0]}" -eq 0 ] || { echo "ERROR: local tar of $SRC failed (status ${ST[0]})"; exit 1; }
-[ "${ST[1]}" -eq 0 ] || { echo "ERROR: remote extract/makepkg failed (status ${ST[1]})"; exit 1; }
-scp -q "$HOST:$W/$PKG" "$OUT/$PKG" || exit 1
-
-# layout check: no "./"-prefixed members besides the root entry, and doinst.sh where installpkg looks.
-# The listing is read once into a variable (not piped into grep -q, whose early exit could SIGPIPE tar).
-LIST=$(tar -tJf "$OUT/$PKG") || { echo "ERROR: cannot list $PKG"; rm -f "$OUT/$PKG"; exit 1; }
-if grep -q '^\./.' <<<"$LIST"; then
-    echo "ERROR: $PKG has ./-prefixed paths; installpkg would skip install/doinst.sh"; rm -f "$OUT/$PKG"; exit 1
-fi
-if ! grep -qx 'install/doinst.sh' <<<"$LIST"; then
-    echo "ERROR: $PKG does not list install/doinst.sh"; rm -f "$OUT/$PKG"; exit 1
-fi
-
-# checksum: md5sum (Linux) or md5 -r (macOS); refuse anything that isn't a 32-hex digest
-SUM=$(cd "$OUT" && { md5sum "$PKG" 2>/dev/null || md5 -r "$PKG"; } | awk '{print $1}')
-[[ "$SUM" =~ ^[0-9a-f]{32}$ ]] || { echo "ERROR: could not compute md5 of $PKG"; rm -f "$OUT/$PKG.md5"; exit 1; }
-echo "$SUM  $PKG" > "$OUT/$PKG.md5" || { echo "ERROR: cannot write $OUT/$PKG.md5"; rm -f "$OUT/$PKG.md5"; exit 1; }
-cat "$OUT/$PKG.md5"
+# archive/ keeps only the package of this version
+mkdir -p "$OUT"
+find "$OUT" -maxdepth 1 -name 'nut-plugin-*' ! -name "nut-plugin-${VERSION}-x86_64-1.txz*" -delete
+tar -C "$ST" --owner=0 --group=0 --numeric-owner --sort=name \
+    --mtime="$(tr . - <<<"${VERSION:0:10}") 00:00:00 UTC" --transform='s,^\./\(.\),\1,' -cJf "$OUT/$PKG" .
+LIST=$(tar -tJvf "$OUT/$PKG")
+grep -q ' install/doinst.sh$' <<<"$LIST" || { echo "FATAL: install/doinst.sh not at the archive's top"; exit 1; }
+if awk '{print $NF}' <<<"$LIST" | grep -q '^\./.'; then echo "FATAL: ./-prefixed members"; exit 1; fi
+ROOTENT=$(sed -n 1p <<<"$LIST")
+echo "archive root entry: $ROOTENT"
+case "$(awk '{print $1}' <<<"$ROOTENT")" in drwxr-xr-x) ;; *) echo "FATAL: archive root is not drwxr-xr-x"; rm -f "$OUT/$PKG"; exit 1 ;; esac
+awk '$1 ~ /^d/ && $1 != "drwxr-xr-x" {bad=1; print "FATAL dir mode: " $0} END{exit bad}' <<<"$LIST"
+awk '$2 != "0/0" {bad=1; print "FATAL owner: " $0} END{exit bad}' <<<"$LIST"
+cd "$OUT"
+md5sum "$PKG" > "$PKG.md5"
+ent() { sed -i "s|^<!ENTITY $1 .*|<!ENTITY $1 \"$2\">|" "$PLG"; grep -q "^<!ENTITY $1 \"$2\">" "$PLG" || { echo "FATAL: could not write $1"; exit 1; }; }
+ent plgNAME "nut-plugin-${VERSION}-x86_64-1"
+ent plgMD5 "$(cut -d' ' -f1 "$PKG.md5")"
+php -r '$d=new DOMDocument(); exit(@$d->load($argv[1], LIBXML_NOENT) ? 0 : 1);' "$PLG" || { echo "FATAL: $PLG is not well-formed XML"; exit 1; }
+{ echo "# Changelog"; echo
+  echo "Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file."; echo
+  sed -e 's/^###/\n## /' <<<"$CHANGES" | sed '1{/^$/d}'
+} >"$ROOT/CHANGELOG.md"
+echo "Built $OUT/$PKG"
+cat "$PKG.md5"

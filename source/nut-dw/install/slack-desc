@@ -7,6 +7,6 @@ nut-plugin: common interface for monitoring and administering UPS hardware. It
 nut-plugin: users a layered approach to connect all the components. Drivers are
 nut-plugin: provided for a wide assortment of equipment.
 nut-plugin:
-nut-plugin: compiled and packaged by desertwitch on Slackware 15.1 (x86_64)
+nut-plugin: by desertwitch, forks by davidcoulson and luuvasara (unraid-nut)
 nut-plugin: intended for use on UNRAID installations WITHOUT ANY WARRANTIES
 nut-plugin:

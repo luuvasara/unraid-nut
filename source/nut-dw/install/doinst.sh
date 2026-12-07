@@ -35,8 +35,15 @@ chmod 755 $DOCROOT/scripts/* \
         /usr/sbin/nut-notify \
         /usr/sbin/nutstats
 
-# copy the default
-cp -n $DOCROOT/default.cfg $BOOT/nut-dw.cfg >/dev/null 2>&1
+# copy the default; a fresh install gets random monitor and slave passwords instead of the published defaults
+# (luuvasara/unraid-nut: upsd listens on the network in netserver mode, and those defaults are public)
+if [ ! -f "$BOOT/nut-dw.cfg" ]; then
+    cp $DOCROOT/default.cfg $BOOT/nut-dw.cfg
+    for key in MONPASS SLAVEPASS; do
+        pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
+        sed -i "s|^${key}=.*|${key}=\"$(printf '%s' "$pw" | base64)\"|" "$BOOT/nut-dw.cfg"
+    done
+fi
 
 # replace reserved SECONDS variable (as found in legacy configurations)
 if grep -q '^SECONDS=' "$BOOT/nut-dw.cfg"; then

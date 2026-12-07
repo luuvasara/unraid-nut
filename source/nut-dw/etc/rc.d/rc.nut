@@ -325,6 +325,106 @@ backup_logs() {
     fi
 }
 
+# --- network guard (luuvasara/unraid-nut) ---------------------------------------------------------------------------
+# The plugin used to ship well-known passwords (admin/adminpass, monuser/monpass, slaveuser/slavepass) and an upsd that
+# listens on 0.0.0.0. Anyone on the network could then log in, set FSD (forced shutdown) or run any UPS command.
+# While any account in upsd.users still has one of those passwords, upsd is kept off the network: every LISTEN line
+# that is not a loopback address is commented out with the marker below (upsd then listens on localhost only), and is
+# put back as it was once no such password is left. The local upsmon keeps monitoring through 127.0.0.1 throughout.
+GUARD_MARK="#NUT-DW-GUARD# "
+GUARD_FLAG="/var/run/nut-dw-guard"
+GUARD_DEFAULTS="adminpass monpass slavepass"
+
+# loopback addresses: 127.0.0.0/8, ::1 (also in brackets) and localhost
+is_loopback() {
+    case "$1" in
+        127.*|::1|"[::1]"|localhost) return 0 ;;
+    esac
+    return 1
+}
+
+# the accounts in upsd.users ($1) whose password is a published default, one per line
+default_password_users() {
+    [ -r "$1" ] || return 0
+    GUARD_DEFAULTS="$GUARD_DEFAULTS" awk '
+        BEGIN { n = split(ENVIRON["GUARD_DEFAULTS"], d, " "); for (i = 1; i <= n; i++) bad[d[i]] = 1 }
+        /^[[:space:]]*\[[^]]*\]/ { s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\].*$/, "", s); user = s; next }
+        /^[[:space:]]*password[[:space:]]*=/ {
+            v = $0; sub(/^[[:space:]]*password[[:space:]]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v)
+            if (v ~ /^".*"$/) v = substr(v, 2, length(v) - 2)
+            if (v in bad) print user
+        }' "$1"
+}
+
+# true if a MONITOR line of upsmon.conf ($1) points at a host that is not loopback
+monitor_needs_network() {
+    local host
+    for host in $(awk '$1 == "MONITOR" { h = $2; sub(/^[^@]*@/, "", h); sub(/:[0-9]+$/, "", h); print h }' "$1" 2>/dev/null); do
+        is_loopback "$host" || return 0
+    done
+    return 1
+}
+
+# comment out ($2 = on) or restore ($2 = off) the non-loopback LISTEN lines of upsd.conf ($1)
+guard_listen_lines() {
+    GUARD_MARK="$GUARD_MARK" GUARD_ON="$2" awk '
+        BEGIN { m = ENVIRON["GUARD_MARK"]; on = (ENVIRON["GUARD_ON"] == "on") }
+        index($0, m) == 1 { if (!on) { print substr($0, length(m) + 1); next } print; next }
+        on && $1 == "LISTEN" {
+            a = $2; gsub(/^\[|\]$/, "", a)
+            if (a !~ /^127\./ && a != "::1" && a != "localhost") { print m $0; next }
+        }
+        { print }' "$1" > "$1.tmp" && cat "$1.tmp" > "$1"
+    rm -f "$1.tmp"
+}
+
+# notify once per change of the guard state ($1 = subject, $2 = text, $3 = importance)
+guard_notify() {
+    [ -x /usr/local/emhttp/webGui/scripts/notify ] && \
+        /usr/local/emhttp/webGui/scripts/notify -e "NUT" -s "$1" -d "$2" -i "$3" >/dev/null 2>&1
+}
+
+network_guard() {
+    local users conf=/etc/nut/upsd.conf
+    [ -f "$conf" ] || return 0
+    users="$(default_password_users /etc/nut/upsd.users | tr '\n' ' ' | sed 's/ $//')"
+    if [ -z "$users" ] || [ "$MODE" == "slave" ]; then
+        if grep -q "^${GUARD_MARK}" "$conf"; then
+            guard_listen_lines "$conf" off
+            echo "No published default NUT password is left: the LISTEN addresses of upsd.conf apply again."
+        fi
+        if [ -f "$GUARD_FLAG" ]; then
+            rm -f "$GUARD_FLAG"
+            guard_notify "NUT: network access restored" "No account uses a published default password any more; upsd listens on the addresses in upsd.conf again." "normal"
+        fi
+        return 0
+    fi
+    # manual configuration whose own upsmon reaches upsd over the network: limiting upsd would cut off the shutdown
+    # protection of this server, so only warn
+    if [ "$MANUAL" == "enable" ] && monitor_needs_network /etc/nut/upsmon.conf; then
+        echo "WARNING: NUT accounts with a published default password: ${users}. Change them in upsd.users."
+        if [ "$(cat "$GUARD_FLAG" 2>/dev/null)" != "warn ${users}" ]; then
+            echo "warn ${users}" > "$GUARD_FLAG"
+            guard_notify "NUT: published default passwords in use" "Accounts ${users} in upsd.users use a password published with this plugin, and upsd may be reachable from the network. Change them in the NUT Configuration Editor." "alert"
+        fi
+        return 0
+    fi
+    if grep -Eq '^[[:space:]]*LISTEN[[:space:]]' "$conf" && \
+       awk '$1 == "LISTEN" { a = $2; gsub(/^\[|\]$/, "", a); if (a !~ /^127\./ && a != "::1" && a != "localhost") f = 1 } END { exit !f }' "$conf"; then
+        guard_listen_lines "$conf" on
+    fi
+    # GUI settings with a network address for the local upsd: monitor it through loopback while the guard is on
+    if [ "$MANUAL" != "enable" ] && [ -n "$GUARD_MONITOR_LINE" ] && ! is_loopback "$IPADDR"; then
+        set_line 1 /etc/nut/upsmon.conf "${GUARD_MONITOR_LINE/@${IPADDR} /@127.0.0.1 }"
+    fi
+    echo "NUT accounts with a published default password: ${users}. upsd listens on localhost only until they are changed."
+    if [ "$(cat "$GUARD_FLAG" 2>/dev/null)" != "guard ${users}" ]; then
+        echo "guard ${users}" > "$GUARD_FLAG"
+        guard_notify "NUT: kept off the network" "Accounts ${users} use a password published with this plugin. upsd now listens on this server only, so other machines cannot log in with it. This server stays protected. Set new passwords in Settings, NUT Settings (the admin account in upsd.users) to allow network clients again." "warning"
+    fi
+}
+# --------------------------------------------------------------------------------------------------------------------
+
 write_config() {
     echo "Writing NUT configuration..."
 
@@ -399,6 +499,7 @@ write_config() {
         SLAVEPASS="$(echo "$SLAVEPASS" | base64 --decode)"
 
         var1="MONITOR ${NAME}@${IPADDR} 1 ${MONUSER} $(nut_quote "$MONPASS") ${MONITOR}"
+        GUARD_MONITOR_LINE="$var1"
         set_line 1 /etc/nut/upsmon.conf "$var1"
 
         # Set if the ups should be turned off
@@ -439,6 +540,8 @@ write_config() {
     if [ "$MANUAL" != "enable" ]; then
         write_upssched /etc/nut/upssched.conf /etc/nut/upsmon.conf
     fi
+
+    network_guard
 
     # save conf files to flash drive regardless of mode
     # also here in case someone directly modified files in /etc/nut

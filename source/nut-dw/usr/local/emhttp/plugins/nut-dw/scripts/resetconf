@@ -41,6 +41,10 @@ fi
 
 echo "Pulling default configuration files from package..."
 cp -f $DOCROOT/default.cfg $BOOT/nut-dw.cfg
+for key in MONPASS SLAVEPASS; do
+    pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
+    sed -i "s|^${key}=.*|${key}=\"$(printf '%s' "$pw" | base64)\"|" "$BOOT/nut-dw.cfg"
+done
 cp -rf $DOCROOT/nut-defaults/* $BOOT/ups/
 sed -i "s/^password = adminpass$/password = $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)/" $BOOT/ups/upsd.users
 cp -rf $BOOT/ups/* /etc/nut/

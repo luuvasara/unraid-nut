@@ -1,0 +1,36 @@
+Menu="NUTsettings:9"
+Title="About"
+Tag="info-circle"
+Markdown="false"
+---
+<?php
+/* About: made by build/build-plugin.sh from build/about.page.in. The installed version, the latest changes and the links.
+ * The changes come from kit/changes.txt (the .plg's <CHANGES>) and are drawn by kit/about.js with textContent only. */
+$kit_slug = 'nut-dw';
+$kit_root = ($docroot ?? '/usr/local/emhttp') . "/plugins/$kit_slug/kit";
+require_once "$kit_root/changes.php";
+$kit_h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+$kit_changes = kit_changes("$kit_root/changes.txt");
+$kit_repo = 'https://github.com/luuvasara/unraid-nut';
+$kit_v = substr(md5((string)@md5_file("$kit_root/about.js") . @md5_file("$kit_root/about.css")), 0, 10);
+?>
+<link rel="stylesheet" href="/plugins/<?=$kit_slug?>/kit/about.css?v=<?=$kit_v?>">
+<div class="kit-about" id="kit-about-<?=$kit_slug?>" data-changes="<?=$kit_h(json_encode($kit_changes))?>">
+  <p class="kit-about-name">Network UPS Tools (NUT) for Unraid</p>
+  <p class="kit-about-ver" data-kit="ver"></p>
+  <p>Monitors your UPS with Network UPS Tools and shuts the server down cleanly on a power failure.</p>
+  <h3 class="kit-about-h">Latest changes</h3>
+  <ul class="kit-about-list" data-kit="latest"></ul>
+  <details class="kit-about-old" data-kit="old" hidden><summary>Earlier versions</summary><div data-kit="oldbody"></div></details>
+  <h3 class="kit-about-h">Help and links</h3>
+  <ul class="kit-about-list">
+    <li><a href="<?=$kit_repo?>" target="_blank" rel="noopener">GitHub repository</a>: documentation and source code</li>
+    <li><a href="<?=$kit_repo?>/issues" target="_blank" rel="noopener">Issues</a>: questions, bugs and feature requests</li>
+    <li><a href="https://networkupstools.org/docs/user-manual.chunked/" target="_blank" rel="noopener">NUT user manual</a> and <a href="https://networkupstools.org/stable-hcl.html" target="_blank" rel="noopener">hardware list</a>: which driver your UPS needs</li>
+  </ul>
+  <h3 class="kit-about-h">Credits, source and licence</h3>
+  <p class="kit-about-legal">This plugin is a fork. It continues <a href="https://github.com/desertwitch/NUT-unRAID" target="_blank" rel="noopener">Network UPS Tools (NUT) for UNRAID by desertwitch</a> (no longer maintained), which built on the work of Derek Macias, macester, gfjardim and SimonF, and the fork by <a href="https://github.com/davidcoulson/NUT-unRAID" target="_blank" rel="noopener">davidcoulson</a>. The default NUT backend on Unraid 7.3.4 and newer is the build of the <a href="https://github.com/andrebrait/NUT-unRAID" target="_blank" rel="noopener">NUT v3 plugin by andrebrait</a>. Network UPS Tools is by the <a href="https://github.com/networkupstools/nut" target="_blank" rel="noopener">NUT project</a>.</p>
+  <p class="kit-about-legal">It is free software under the <a href="<?=$kit_repo?>/blob/main/LICENSE-GPL2" target="_blank" rel="noopener">GNU General Public License, version 2</a>; the licence text also comes with the plugin, in <code>/usr/local/emhttp/plugins/<?=$kit_slug?>/LICENSE</code>. The complete source code, including the build scripts, is in the <a href="<?=$kit_repo?>" target="_blank" rel="noopener">GitHub repository</a>.</p>
+  <p class="kit-about-more">More Unraid plugins: <a href="https://github.com/search?q=owner%3Aluuvasara+unraid&amp;type=repositories" target="_blank" rel="noopener">our Unraid plugins on GitHub</a></p>
+</div>
+<script src="/plugins/<?=$kit_slug?>/kit/about.js?v=<?=$kit_v?>"></script>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Network UPS Tools (NUT) for Unraid monitors your UPS and shuts the server down cleanly on a power failure. A fork of the NUT plugin by desertwitch, by way of the fork by davidcoulson, with the NUT build of andrebrait's NUT v3 plugin. Support and questions: the GitHub issues of this repository.</Profile>
+  <Icon>https://raw.githubusercontent.com/luuvasara/unraid-nut/main/icon.png</Icon>
+  <WebPage>https://github.com/luuvasara/unraid-nut</WebPage>
+</CommunityApplications>

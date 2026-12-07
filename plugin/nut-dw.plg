@@ -2,22 +2,37 @@
 
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nut-dw">
-<!ENTITY author    "davidcoulson">
-<!ENTITY version   "2026.10.27">
+<!ENTITY author    "luuvasara (fork of desertwitch, davidcoulson)">
+<!ENTITY version   "2026.12.07a">
 <!ENTITY launch    "Settings/NUTsettings">
-<!ENTITY gitURL    "https://raw.githubusercontent.com/davidcoulson/NUT-unRAID/master">
+<!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-nut/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "nut-plugin-2026.10.27-x86_64-1">
-<!ENTITY plgMD5    "126f9f404694552ef7190ee3820dcf5d">
+<!ENTITY plgNAME "nut-plugin-2026.12.07a-x86_64-1">
+<!ENTITY plgMD5 "376d753cf937ff04f48099ad9841bdc2">
+<!ENTITY nutNEW    "nut-2.8.5.1711_g1c4ab78c6-x86_64-3_andrebrait">
+<!ENTITY nutNEWMD5 "ba6cb364ff039390c41da0a581069dc8">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
-<PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" support="https://forums.unraid.net/topic/60217-plugin-nut-v2-network-ups-tools/">
+<!-- Network UPS Tools (NUT) for Unraid: a fork of desertwitch/NUT-unRAID, by way of davidcoulson/NUT-unRAID.
+     Bump &version; on EVERY change. build/build-plugin.sh writes plgNAME and plgMD5. <CHANGES> is the one place to write
+     the changes (About tab, install message, CHANGELOG.md). -->
+<PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-nut/issues">
 
 <CHANGES>
-## Network UPS Tools (NUT) for UNRAID
+###2026.12.07a
+- This version continues Network UPS Tools (NUT) for UNRAID by desertwitch and its fork by davidcoulson. The plugin name and settings folder (/boot/config/plugins/nut-dw) stay the same, so an installed copy updates in place and keeps its settings.
+- On Unraid 7.3.4 and newer the default NUT backend is now the build of the NUT v3 plugin by andrebrait: upstream master commit 1c4ab78c6 (after 2.8.5), with OpenSSL. It contains the fix for USB drivers such as usbhid-ups that hang instead of reconnecting after a short USB dropout (networkupstools/nut#3448), and the fixes for CVE-2026-54161 (upsmon NOTIFYCMD) and CVE-2026-85068 (blazer_usb).
+- With that backend, NOTIFYCMD and CMDSCRIPT run directly, not through a shell: in a manual configuration they must be a single program path. The plugin's own settings already are.
+- The 2.8.5 release used before stays available as "former default" in the backend switch. Unraid before 7.3.4 keeps 2.8.5 as default.
+- Security: while any NUT account still has a password published with this plugin (adminpass, monpass, slavepass), upsd listens on this server only, so nobody on the network can log in with it and shut the server down. This server keeps monitoring its UPS. A notification and a notice on NUT Settings say which accounts; new passwords there (and for admin in upsd.users) lift it.
+- Security: fresh installs and Reset Config get random monitor and slave passwords instead of the published ones.
+- The settings page no longer downloads a message from the original repository.
+- The plugin package is built with directories of mode 755. The 2026.10.27 package of the davidcoulson fork listed etc/ and usr/ as group-writable, which a Slackware package applies to the system folders.
+- New About tab with the version and the latest changes. An install or update shows what changed in a box.
+- Updates and support now come from github.com/luuvasara/unraid-nut.
 ###2026.10.27 (davidcoulson fork)
 - fix: in full manual configuration mode the hidden GUI shutdown criteria no longer shut the server down on battery (notifications and hooks still run; upsmon.conf decides)
 - fix: the UPS name field accepts dots and underscores, and the UPS address field no longer rewrites hostnames and IPv6 addresses when the page loads
@@ -64,8 +79,7 @@
 ###2026.10.14 (davidcoulson fork)
 - fix: start upsd/upsmon even when one UPS driver fails (only abort if no driver starts)
 ###2026.10.16
-#### Plugin Advisory: End of Support on 30.11.2026
-With new details on Unraid 8 now available, it felt like the right time to make a final decision about this plugin and set clear expectations. I've been focused on new things for a while and am preparing the transition of my own infrastructure, so I can no longer give the plugin the attention and love it deserves. It wasn't an easy choice, but support will end on 30.11.2026. From that date, the plugin stays installable as-is, but without any guarantee of stability or usability, so use is entirely at your own risk. The repository will be archived, but if a future Unraid release is reported to break the plugin in the support thread, I'll have to cap the maximum supported version and prevent further installs from that version onwards. Forks are very welcome; just coordinate with the Community Applications maintainers. Thank you all for the support over the years - Unraid has been an amazing community to serve, and I hope to stay in touch with many of you on the forums or Discord.
+- (desertwitch) Plugin Advisory: end of support on 30.11.2026; forks were welcome.
 ###2026.10.15
 - fix: keep a hung upsd from exhausting PHP workers (thanks Joly0)
 ###2026.10.06
@@ -526,6 +540,14 @@ stop already existing services before doing anything
 -->
 <FILE Run="/bin/bash">
 <INLINE>
+# note what this run is (fresh install, update, boot) for the message at the end
+mkdir -p /var/run/&name;
+OLDVER=$(sed -n 's/^&lt;!ENTITY version *"\([^"]*\)".*/\1/p' /boot/config/plugins/&name;.plg 2&gt;/dev/null)
+if [ -e /var/log/plugins/&name;.plg ] || [ -e /var/log/plugins/&name; ]; then echo "update $OLDVER"
+elif [ -n "$OLDVER" ]; then echo boot
+else echo fresh
+fi &gt;/var/run/&name;/install-from
+
 echo "Checking for other installed NUT versions..."
 if [ -f /boot/config/plugins/nut.plg ] || [ -f /boot/config/plugins/nut-2.8.0.plg ]; then
     echo ""
@@ -623,6 +645,12 @@ exit 0
 </INLINE>
 </FILE>
 
+<!-- slack15.1, Unraid 7.3.4 and newer: NUT master 1c4ab78c6 as built by andrebrait/NUT-unRAID (USB reconnect fix) -->
+<FILE Name="&plgPATH;/&nutNEW;.txz" Min="6.13">
+<URL>&pkgURL;/&nutNEW;.txz</URL>
+<MD5>&nutNEWMD5;</MD5>
+</FILE>
+
 <!-- slack15.1 preview -->
 <FILE Name="&plgPATH;/nut-2.8.5-x86_64-1master.ssl31.txz" Min="6.13">
 <URL>&pkgURL;/nut-2.8.5-x86_64-1master.ssl31.txz</URL>
@@ -657,30 +685,36 @@ exit 0
 <FILE Min="6.13" Run="/bin/bash">
 <INLINE>
 CONFIG=&plgPATH;/&name;.cfg
+BACKEND=""
 if [ -e "$CONFIG" ]; then
     source "$CONFIG"
-    if [ "$BACKEND" == "preview" ]; then
-        echo "Installing user-configured PREVIEW backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.8.5-x86_64-1master.ssl31.txz
-    elif [ "$BACKEND" == "default" ]; then
-        echo "Installing DEFAULT backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.8.5-x86_64-1stable.ssl31.txz
-    elif [ "$BACKEND" == "previous" ]; then
-        echo "Installing user-configured PREVIOUS backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.8.4-x86_64-1stable.ssl31.txz
-    elif [ "$BACKEND" == "stable" ]; then
-        echo "Installing user-configured STABLE backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.8.3-x86_64-2stable.ssl31.txz
-    elif [ "$BACKEND" == "legacy" ]; then
-        echo "Installing user-configured LEGACY backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.7.4.20200318-x86_64-1.txz
-    else
-        echo "Installing DEFAULT backend for NUT..."
-        upgradepkg --install-new &plgPATH;/nut-2.8.5-x86_64-1stable.ssl31.txz
-    fi
-else
-    echo "Installing DEFAULT backend for NUT..."
-    upgradepkg --install-new &plgPATH;/nut-2.8.5-x86_64-1stable.ssl31.txz
+fi
+# the new build needs Unraid 7.3.4 or newer (it was built and verified there)
+URVER=$(sed -n 's/^version="\([^"]*\)".*/\1/p' /etc/unraid-version)
+NEWOK=no
+php -r 'exit(version_compare($argv[1], "7.3.4", "&gt;=") ? 0 : 1);' "$URVER" &amp;&amp; NEWOK=yes
+case "$BACKEND" in
+    preview)
+        if [ "$NEWOK" == "yes" ]; then PKG=&nutNEW;; else PKG=nut-2.8.5-x86_64-1master.ssl31; fi
+        echo "Installing user-configured PREVIEW backend for NUT ($PKG)..." ;;
+    default285)
+        PKG=nut-2.8.5-x86_64-1stable.ssl31
+        echo "Installing user-configured FORMER DEFAULT backend for NUT ($PKG)..." ;;
+    previous)
+        PKG=nut-2.8.4-x86_64-1stable.ssl31
+        echo "Installing user-configured PREVIOUS backend for NUT ($PKG)..." ;;
+    stable)
+        PKG=nut-2.8.3-x86_64-2stable.ssl31
+        echo "Installing user-configured STABLE backend for NUT ($PKG)..." ;;
+    legacy)
+        PKG=nut-2.7.4.20200318-x86_64-1
+        echo "Installing user-configured LEGACY backend for NUT ($PKG)..." ;;
+    *)
+        if [ "$NEWOK" == "yes" ]; then PKG=&nutNEW;; else PKG=nut-2.8.5-x86_64-1stable.ssl31; fi
+        echo "Installing DEFAULT backend for NUT ($PKG)..." ;;
+esac
+if ! upgradepkg --install-new &plgPATH;/$PKG.txz; then
+    echo "WARNING: the NUT backend $PKG could not be installed."
 fi
 echo ""
 </INLINE>
@@ -848,11 +882,16 @@ else
     fi
 fi
 
-echo ""
-echo "-----------------------------------------------------------"
-echo " Network UPS Tools (NUT) for UNRAID has been installed."
-echo " Version: &version; / Plugin Maintainer: &author;"
-echo "-----------------------------------------------------------"
+MODE=; OLD=
+read -r MODE OLD &lt;/var/run/&name;/install-from 2&gt;/dev/null
+rm -f /var/run/&name;/install-from
+FIRST_RUN="Settings, NUT Settings: choose your UPS driver, set Start Network UPS Tools Service to Yes and press Apply." \
+  &emhttp;/kit/install-notes.sh "&version;" "$MODE" "$OLD"
+if [ -f /var/run/nut-dw-guard ] &amp;&amp; [ "$MODE" != "boot" ]; then
+    echo ""
+    echo "NOTICE: NUT accounts with a password published with this plugin: $(cut -d' ' -f2- /var/run/nut-dw-guard)."
+    echo "NOTICE: upsd is kept off the network until they are changed in Settings, NUT Settings. This server stays protected."
+fi
 echo ""
 </INLINE>
 </FILE>
@@ -952,12 +991,9 @@ rm -f /boot/logs/nut-spam
 
 rm -f /etc/cron.daily/nut-poller >/dev/null 2>&amp;1
 
-echo ""
-echo "-----------------------------------------------------------"
-echo " Network UPS Tools (NUT) for UNRAID has been removed."
-echo " Version: &version; / Plugin Maintainer: &author;"
-echo "-----------------------------------------------------------"
-echo ""
+rm -f /var/run/nut-dw-guard
+rm -rf /var/run/&name;
+echo "Network UPS Tools (NUT) for Unraid &version; removed. Your settings were kept in &plgPATH;"
 </INLINE>
 </FILE>
 

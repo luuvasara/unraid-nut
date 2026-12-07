@@ -54,6 +54,19 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
 </div><br>
 <?endif;?>
 
+<?if (is_file('/var/run/nut-dw-guard')): $nut_guard = explode(' ', trim((string)@file_get_contents('/var/run/nut-dw-guard')));?>
+<div class="red-text nut-box-error" role="alert">
+<?if (($nut_guard[0] ?? '') === 'warn'):?>
+    These NUT accounts still use a password published with this plugin: <strong><?=htmlspecialchars(implode(', ', array_slice($nut_guard, 1)))?></strong>.
+    Your manual configuration monitors upsd over the network, so upsd was left as configured. Change these passwords in <strong>upsd.users</strong> (NUT Configuration Editor) and in upsmon.conf.
+<?else:?>
+    These NUT accounts still use a password published with this plugin: <strong><?=htmlspecialchars(implode(', ', array_slice($nut_guard, 1)))?></strong>.
+    Anyone on your network could log in with it and shut this server down, so upsd now listens on this server only. This server stays protected; other machines that use it as their NUT server cannot connect.
+    To allow them again, set new <strong>NUT Monitor</strong> and <strong>NUT Slave</strong> passwords below and press Apply. For the <strong>admin</strong> account, change its password in <strong>upsd.users</strong> (NUT Configuration Editor). Example: a password of 16 letters and numbers.
+<?endif;?>
+</div><br>
+<?endif;?>
+
 <?if ($apc_running):?>
 <div class="red-text nut-box-error" role="alert">
     APCUPSD also seems to be enabled, this is not recommended and will lead to both unexpected UPS behaviour and system instabilities.<br>
@@ -74,7 +87,7 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
     <input type="hidden" id="command" name="#command" value="/usr/local/emhttp/plugins/nut-dw/scripts/write_config" />
 
     <span class="nut-helplinks">
-    <a href="https://forums.unraid.net/topic/60217-plugin-nut-v2-network-ups-tools/" target="_blank" title="NUT Support Thread"><i class="fa fa-medkit"></i> <u>Support Thread</u></a>
+    <a href="https://github.com/luuvasara/unraid-nut/issues" target="_blank" title="Questions and bugs (GitHub issues)"><i class="fa fa-medkit"></i> <u>Support</u></a>
      / <a href="http://www.networkupstools.org/docs/user-manual.chunked/" target="_blank" title="NUT User Manual"><i class="fa fa-file-text-o"></i> <u>User Manual</u></a>
      / <a href="https://networkupstools.org/stable-hcl.html" target="_blank" title="NUT Driver Guide"><i class="fa fa-usb"></i> <u>Driver Guide</u></a>
     <?if(file_exists("/var/log/nut.log") && ($nut_syslog_method == 'file' || $nut_syslog_method == 'both')):?>
@@ -103,7 +116,15 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
                 <?
                 $URversion = parse_ini_file('/etc/unraid-version')['version'];
                 if(isset($URversion) && $URversion) {
-                    if (version_compare($URversion, '6.12.99', '>')) {
+                    if (version_compare($URversion, '7.3.4', '>=')) {
+                        echo(mk_option($nut_backend, "preview", "preview (same build as default)"));
+                        echo(mk_option($nut_backend, "default", "default (2.8.5+ master 1c4ab78c6, USB reconnect fix)"));
+                        echo(mk_option($nut_backend, "default285", "former default (2.8.5 stable)"));
+                        echo(mk_option($nut_backend, "previous", "previous (2.8.4 stable)"));
+                        echo(mk_option($nut_backend, "stable", "release (2.8.3 stable)"));
+                        echo(mk_option($nut_backend, "legacy", "legacy (2.7.4 w/o SNMP)"));
+                    }
+                    elseif (version_compare($URversion, '6.12.99', '>')) {
                         echo(mk_option($nut_backend, "preview", "preview (latest build)"));
                         echo(mk_option($nut_backend, "default", "default (2.8.5 stable)"));
                         echo(mk_option($nut_backend, "previous", "previous (2.8.4 stable)"));
@@ -132,6 +153,8 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
 
     <blockquote class="inline_help">
     <p>In case of compatibility issues with your UPS, you can attempt to switch the NUT backend to another version (if available).</p>
+    <p>On Unraid 7.3.4 and newer, <strong><em>default</em></strong> is NUT built from the upstream master branch (commit 1c4ab78c6, after 2.8.5). It contains the fix for USB UPS drivers that hang instead of reconnecting after a short USB dropout (networkupstools/nut#3448), and needs Unraid 7.3.4 or newer. <strong><em>former default</em></strong> is the 2.8.5 release used before; choose it if the new build gives you problems. Example: your UPS is no longer found after an update.</p>
+    <p>This build is the one of the NUT v3 plugin by andrebrait. It runs NOTIFYCMD and CMDSCRIPT directly, not through a shell: in a manual configuration they must be a single program path without arguments.</p>
     <p>This is not advisable unless you are having problems - if possible stay on <strong><em>default</em></strong> for the recommended NUT backend.</p>
     </blockquote>
 

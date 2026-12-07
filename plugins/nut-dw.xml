@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin>
+  <Name>Network UPS Tools (NUT) for Unraid</Name>
+  <PluginURL>https://raw.githubusercontent.com/luuvasara/unraid-nut/main/plugin/nut-dw.plg</PluginURL>
+  <PluginAuthor>luuvasara</PluginAuthor>
+  <Support>https://github.com/luuvasara/unraid-nut/issues</Support>
+  <Project>https://github.com/luuvasara/unraid-nut</Project>
+  <Icon>https://raw.githubusercontent.com/luuvasara/unraid-nut/main/icon.png</Icon>
+  <Category>Tools:System</Category>
+  <MinVer>6.12.0</MinVer>
+  <License>GPL-2.0</License>
+  <ReadMe>https://github.com/luuvasara/unraid-nut#readme</ReadMe>
+  <ExtraSearchTerms>nut ups upsd upsmon usbhid-ups apc cyberpower eaton power shutdown battery</ExtraSearchTerms>
+  <Overview>Monitors your UPS with Network UPS Tools and shuts the server down cleanly on a power failure, and can share the UPS with other machines.
+
+A fork of the NUT plugin by desertwitch, by way of the fork by davidcoulson. Same plugin name and settings, so an installed copy updates in place.
+
+- On Unraid 7.3.4 and newer, NUT with the fix for USB drivers that hang after a short USB dropout.
+- Published default passwords no longer work over the network.
+- Alerts, battery self-tests, statistics and UPS commands.</Overview>
+</Plugin>

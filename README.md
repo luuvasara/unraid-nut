@@ -1,72 +1,74 @@
+# Network UPS Tools (NUT) for Unraid
 
+Monitors your UPS with [Network UPS Tools](https://github.com/networkupstools/nut) and shuts the server down cleanly on
+a power failure. It can also share the UPS with other machines on the network.
 
-> [!NOTE]
-> #### About this fork
-> This is [davidcoulson/NUT-unRAID](https://github.com/davidcoulson/NUT-unRAID), a fork of [desertwitch/NUT-unRAID](https://github.com/desertwitch/NUT-unRAID) that is maintained beyond upstream's end of support. Install it from the plugin URL:
-> `https://raw.githubusercontent.com/davidcoulson/NUT-unRAID/master/plugin/nut-dw.plg`
+This is a fork. It continues [Network UPS Tools (NUT) for UNRAID by desertwitch](https://github.com/desertwitch/NUT-unRAID),
+which is no longer maintained and built on the work of Derek Macias, macester, gfjardim and SimonF, and the fork by
+[davidcoulson](https://github.com/davidcoulson/NUT-unRAID). The default NUT backend on Unraid 7.3.4 and newer is the
+build of the [NUT v3 plugin by andrebrait](https://github.com/andrebrait/NUT-unRAID). The plugin name (`nut-dw`) and
+settings folder (`/boot/config/plugins/nut-dw`) are the same as the original's, so an installed copy updates in place
+and keeps its settings.
 
-## What's new in this fork
+## What this fork changes
 
-**Safety and security**
-- GUI settings, including passwords with special characters, are written into the NUT config files without `sed`, so they can no longer corrupt the configs or run commands.
-- The config editor can only read and write files in `/etc/nut`. Saves to flash are atomic, and a failed save is reported.
-- Values reported by the UPS are escaped before they are shown in the UI.
-- New installs get a random upsd admin password instead of `adminpass`.
-- The command runner only accepts commands that the UPS itself lists.
+- **USB reconnect fix.** On Unraid 7.3.4 and newer the default backend is NUT built from upstream master commit
+  `1c4ab78c6` (after 2.8.5). It contains the fix for USB drivers such as `usbhid-ups` that hang instead of reconnecting
+  after a short USB dropout ([networkupstools/nut#3448](https://github.com/networkupstools/nut/pull/3448)), and the
+  fixes for CVE-2026-54161 and CVE-2026-85068. The 2.8.5 release stays available as "former default".
+- **No published passwords on the network.** The plugin used to ship fixed passwords (`adminpass`, `monpass`,
+  `slavepass`) with upsd listening on all addresses. While any NUT account still uses one of them, upsd listens on the
+  server only: the server keeps monitoring its UPS, and nobody on the network can log in with a published password and
+  shut it down. A notification and a notice on NUT Settings name the accounts. Setting new passwords lifts it.
+- **Random passwords** for the monitor and slave accounts on a fresh install and on Reset Config.
+- The settings page no longer downloads a message from the original repository.
+- An About tab with the version and the latest changes; an install or update shows what changed.
 
-**Reliable shutdown with several UPSes**
-- Only the UPS selected in the GUI can start a shutdown. The others are monitored and send notifications.
-- When one UPS comes back online, a shutdown pending for another UPS is no longer cancelled.
-- If the UPS stops reporting data while on battery, the shutdown goes ahead after 120 seconds instead of waiting forever.
-- Drivers that fail to start are retried, and you get an alert if the driver for the UPS that controls shutdown is not running.
-- Service start, stop and config writes no longer overlap, and NUT is started again if a plugin upgrade fails.
+davidcoulson's fork added, among others: safer shutdown with several UPSes, alerts on by default for low battery and
+lost communication, scheduled battery self-tests, editable UPS settings and a random admin password on new installs.
+Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
-**Monitoring and alerts**
-- Alerts are on by default for low battery, forced shutdown, lost and restored communication, and system shutdown.
-- An optional delay keeps short power blips from sending alerts, and an `EARLY_STAGE` hook runs after N seconds on battery (upssched).
-- An "All UPS devices" overview on the details page, plus a per-UPS line on the dashboard tile.
-- Scheduled battery self-tests (weekly or monthly, quick or deep) send their result as a notification.
+## Install
 
-**Control**
-- Writable UPS settings (`upsrw`), such as battery thresholds and the beeper, can be edited from the Commands page for any UPS.
-- Outlets can be switched on, off or power-cycled, with a confirmation step, on UPSes that report switchable outlets.
-- New GUI settings: NOCOMMWARNTIME, FINALDELAY, HOSTSYNC and RBWARNTIME, plus a connection test in slave mode.
+Plugins, Install Plugin, and paste:
 
-**Speed and UI**
-- Status refreshes take about 0.02 s instead of 0.6 s on busy servers. The footer, dashboard tile and details page share one cached reading and pause polling while the browser tab is hidden.
-- The settings page is grouped into collapsible sections, with inline validation, screen-reader labels, status shown as text as well as colour, layouts that fit a phone, and an editor that follows the light/dark theme.
+```
+https://raw.githubusercontent.com/luuvasara/unraid-nut/main/plugin/nut-dw.plg
+```
 
-**Building NUT**
-- `build/build-nut.sh` builds the NUT Slackware packages in a throwaway container, using the same configure options as upstream. New NUT releases no longer depend on upstream to build them. See the comments at the top of the script for usage.
+Then Settings, NUT Settings: choose your UPS driver, set Start Network UPS Tools Service to Yes and press Apply.
 
-See the changelog in `plugin/nut-dw.plg` for details of each release.
+![NUT settings](docs/screenshots/settings.png)
 
----
+## Updating from desertwitch's or davidcoulson's plugin
 
-> [!WARNING]
-> #### Upstream Plugin Advisory: End of Support on 30.11.2026
-> With new details on Unraid 8 now available, it felt like the right time to make a final decision about this plugin and set clear expectations. I've been focused on new things for a while and am preparing the transition of my own infrastructure, so I can no longer give the plugin the attention and love it deserves. It wasn't an easy choice, but support will end on 30.11.2026. From that date, the plugin stays installable as-is, but without any guarantee of stability or usability, so use is entirely at your own risk. The repository will be archived, but if a future Unraid release is reported to break the plugin in the support thread, I'll have to cap the maximum supported version and prevent further installs from that version onwards. Forks are very welcome; just coordinate with the Community Applications maintainers. Thank you all for the support over the years - Unraid has been an amazing community to serve, and I hope to stay in touch with many of you on the forums or Discord.
+Install the plugin URL above over the old one. Settings, UPS configuration files and the backend choice are kept.
+If the notice about published passwords appears, open Settings, NUT Settings, set new NUT Monitor and NUT Slave
+passwords and press Apply. Other machines that use this server as their NUT server then need the new slave password.
+The `admin` account (used for NUT commands) is changed in `upsd.users` in the NUT Configuration Editor.
 
+Example: a server in netserver mode with the published passwords keeps shutting down on low battery after the update,
+but another server that followed it over the network loses the connection until both have the new slave password.
 
-Network UPS Tools (NUT) for UNRAID
-================
-_A refactored, modernized version of the original NUT plugin with a focus on frequent updates._
+## Backends
 
-![GitHub Tag](https://img.shields.io/github/v/tag/desertwitch/NUT-unRAID?label=release&color=peru)
-[![CodeFactor](https://www.codefactor.io/repository/github/desertwitch/nut-unraid/badge)](https://www.codefactor.io/repository/github/desertwitch/nut-unraid)
+Settings, NUT Settings, Network UPS Tools Backend Switch; a change applies after a reinstall or reboot.
 
-The NUT plugin for UNRAID has been developed by various people since 2015.
+| Choice | Unraid 7.3.4 and newer | Unraid 6.13 to 7.3.3 |
+| --- | --- | --- |
+| default | NUT master 1c4ab78c6 (USB reconnect fix) | 2.8.5 |
+| former default | 2.8.5 | - |
+| previous, release, legacy | 2.8.4, 2.8.3, 2.7.4 | 2.8.4, 2.8.3, 2.7.4 |
 
-This fork is my personal interest to modernize and streamline the existing code base and its dependencies.
+With the new backend, `NOTIFYCMD` and `CMDSCRIPT` run directly, not through a shell. The plugin's own settings already
+fit; a manual configuration must use a single program path there.
 
-My vision for this plugin, which basically acts as a frontend to NUT, can be summed up as follows:
+## Support
 
-* Debloated code with a consistent structure, permissioning and packaging throughout the project.
+Questions, bugs and ideas: [GitHub issues](https://github.com/luuvasara/unraid-nut/issues).
 
-* Frequent updates of the NUT backend with fresh builds from the official master branch for the lastest changes.
+## Licence
 
-* Frequent updates of the NUT frontend with meaningful changes improving both stability and ease of use.
-
-This project continues to be licensed under GPL2 and/or GPL3 - see LICENSE files for information!
-
-<sub>Network UPS Tools Source Code: https://github.com/networkupstools/nut</sub>
+GPL-2.0 and/or GPL-3.0, see [LICENSE-GPL2](LICENSE-GPL2) and [LICENSE-GPL3](LICENSE-GPL3), as the original. The NUT
+backend is built from https://github.com/networkupstools/nut; the build recipe is in
+[build/nut-backend](build/nut-backend).
