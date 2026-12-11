@@ -151,7 +151,7 @@ scan_setup usage; scan_run
 ok 'cmp -s /etc/nut/ups.conf $T/ups.before' "nutscan: the scanner's usage text is not written to ups.conf"
 ok 'grep -q "MANUAL=\"disable\"" $BOOT/nut-dw.cfg && grep -q "no settings were changed" <<<"$OUT"' "nutscan: the settings stay as they were and the result says so"
 scan_setup usage-then-device; scan_run
-ok 'grep -qx "\[myups\]" /etc/nut/ups.conf && grep -q "usbhid-ups" /etc/nut/ups.conf && ! grep -q "OPTIONS" /etc/nut/ups.conf' "nutscan: without the SNMP scan, a USB device is still found and configured"
+ok 'grep -qx "\[myups\]" /etc/nut/ups.conf && grep -q "vendorid" /etc/nut/ups.conf && ! grep -q "OPTIONS" /etc/nut/ups.conf' "nutscan: without the SNMP scan, a USB device is still found and configured"
 scan_setup nothing; scan_run
 ok 'cmp -s /etc/nut/ups.conf $T/ups.before && grep -q "NO DEVICES FOUND" <<<"$OUT"' "nutscan control: no output at all is still 'no devices found'"
 scan_setup device; scan_run
