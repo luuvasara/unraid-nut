@@ -1,12 +1,12 @@
           |-----handy-ruler------------------------------------------------------|
-nut-plugin:
-nut-plugin: Network UPS Tools (NUT) for UNRAID
+nut-plugin: nut-plugin (Network UPS Tools for Unraid)
 nut-plugin:
 nut-plugin: The Network UPS Tools is a collection of programs which provide a
 nut-plugin: common interface for monitoring and administering UPS hardware. It
-nut-plugin: users a layered approach to connect all the components. Drivers are
+nut-plugin: uses a layered approach to connect all the components. Drivers are
 nut-plugin: provided for a wide assortment of equipment.
 nut-plugin:
 nut-plugin: by desertwitch, forks by davidcoulson and luuvasara (unraid-nut)
 nut-plugin: intended for use on UNRAID installations WITHOUT ANY WARRANTIES
+nut-plugin:
 nut-plugin:
