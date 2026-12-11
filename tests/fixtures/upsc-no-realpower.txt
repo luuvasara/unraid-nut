@@ -1,0 +1,26 @@
+battery.charge: 100
+battery.charge.low: 10
+battery.charge.warning: 50
+battery.runtime: 1335
+battery.runtime.low: 120
+battery.type: PbAc
+battery.voltage: 27.3
+battery.voltage.nominal: 24.0
+device.mfr: Example
+device.model: Line-interactive 900
+device.type: ups
+input.sensitivity: medium
+input.transfer.high: 294
+input.transfer.low: 176
+input.voltage: 236.0
+input.voltage.nominal: 230
+ups.beeper.status: enabled
+ups.delay.shutdown: 20
+ups.load: 43
+ups.mfr: Example
+ups.model: Line-interactive 900
+ups.realpower.nominal: 540
+ups.status: OL
+ups.test.result: No test initiated
+ups.timer.reboot: 0
+ups.timer.shutdown: -1

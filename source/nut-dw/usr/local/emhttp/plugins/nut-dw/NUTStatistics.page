@@ -84,6 +84,10 @@ if($nut_stats_override=="enable") {
   }
 }
 
+
+// what this UPS reports: a chart of a variable it never reports says so instead of waiting for data for ever
+$nut_reported = nut_reported_vars(nut_status_rows($nut_name, $nut_ip));
+$nut_nodata = fn($v) => json_encode(nut_chart_nodata($v, $nut_reported), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 ?>
 
 <?if($c1_var != "disable"):?><div id='NCchart1'></div><?endif;?>
@@ -148,31 +152,31 @@ var options_nut = {
 };
 
 <?if($c1_var != "disable"):?>
-var NCchart1 = new ApexCharts(document.querySelector('#NCchart1'), options_nut);
+var NCchart1 = new ApexCharts(document.querySelector('#NCchart1'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c1_var)?>}}));
 <?endif;?>
 
 <?if($c2_var != "disable"):?>
-var NCchart2 = new ApexCharts(document.querySelector('#NCchart2'), options_nut);
+var NCchart2 = new ApexCharts(document.querySelector('#NCchart2'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c2_var)?>}}));
 <?endif;?>
 
 <?if($c3_var != "disable"):?>
-var NCchart3 = new ApexCharts(document.querySelector('#NCchart3'), options_nut);
+var NCchart3 = new ApexCharts(document.querySelector('#NCchart3'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c3_var)?>}}));
 <?endif;?>
 
 <?if($c4_var != "disable"):?>
-var NCchart4 = new ApexCharts(document.querySelector('#NCchart4'), options_nut);
+var NCchart4 = new ApexCharts(document.querySelector('#NCchart4'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c4_var)?>}}));
 <?endif;?>
 
 <?if($c5_var != "disable"):?>
-var NCchart5 = new ApexCharts(document.querySelector('#NCchart5'), options_nut);
+var NCchart5 = new ApexCharts(document.querySelector('#NCchart5'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c5_var)?>}}));
 <?endif;?>
 
 <?if($c6_var != "disable"):?>
-var NCchart6 = new ApexCharts(document.querySelector('#NCchart6'), options_nut);
+var NCchart6 = new ApexCharts(document.querySelector('#NCchart6'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c6_var)?>}}));
 <?endif;?>
 
 <?if($c7_var != "disable"):?>
-var NCchart7 = new ApexCharts(document.querySelector('#NCchart7'), options_nut);
+var NCchart7 = new ApexCharts(document.querySelector('#NCchart7'), $.extend(true, {}, options_nut, {noData: {text: <?=$nut_nodata($c7_var)?>}}));
 <?endif;?>
 
 function updateNUTcharts() {

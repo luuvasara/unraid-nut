@@ -43,7 +43,7 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
 
 <div class="nut-table-wrap">
 <table class="tablesorter shift nut" aria-label="UPS status summary" <?if (!$nut_running):?>style="display:none"<?endif;?>>
-<thead><tr><th>UPS Status</th><th>Battery Charge</th><th>Runtime Left</th><th>Nominal Power</th><th>UPS Load</th><th>UPS Load</th><th>Power Factor</th></tr></thead>
+<thead><tr><th>UPS Status</th><th>Battery Charge</th><th>Runtime Left</th><th>Nominal Power</th><th>Power Draw</th><th>UPS Load</th><th>Power Factor</th></tr></thead>
 <tbody id="nut_summary"><tr><td colspan="7" class="nut-center"><i class="fa fa-spinner fa-spin"></i> <em>Please wait, retrieving UPS information...</em></td></tr></tbody>
 </table>
 </div>

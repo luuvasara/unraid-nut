@@ -189,11 +189,13 @@ try {
             $status[5] = $load>=90 ? "<td $red>".intval($load). "&thinsp;%</td>" : "<td $green>".intval($load). "&thinsp;%</td>";
         }
 
-        # if no ups.power compute from load and ups.power.nominal
-        if ($apparentPower <= 0) $apparentPower = $powerNominal > 0 && $load ? round($powerNominal * $load * 0.01) : 0;
+        # if no ups.power compute from load and ups.power.nominal (an estimate, labelled as one)
+        $apparentEst = $apparentPower <= 0;
+        if ($apparentEst) $apparentPower = $powerNominal > 0 && $load ? round($powerNominal * $load * 0.01) : 0;
 
-        # if no ups.realpower compute from load and ups.realpower.nominal (in W)
-        if ($realPower <= 0) $realPower = $realPowerNominal > 0 && $load ? round($realPowerNominal * $load * 0.01) : 0;
+        # if no ups.realpower compute from load and ups.realpower.nominal (in W; an estimate, labelled as one)
+        $realEst = $realPower <= 0;
+        if ($realEst) $realPower = $realPowerNominal > 0 && $load ? round($realPowerNominal * $load * 0.01) : 0;
 
         if ($powerNominal > 0 && $realPowerNominal > 0) {
             $status[3] = "<td $green>$realPowerNominal&thinsp;W ($powerNominal&thinsp;VA)</td>";
@@ -203,13 +205,10 @@ try {
             $status[3] = "<td $green>$realPowerNominal&thinsp;W</td>";
         }
 
-        # display apparent power and real power if exists
-        if ($apparentPower > 0 && $realPower > 0) {
-            $status[4] = "<td " . ($load >= 90 ? $red : $green) . ">$realPower&thinsp;W ($apparentPower&thinsp;VA)</td>";
-        } elseif ($apparentPower > 0) {
-            $status[4] = "<td " . ($load >= 90 ? $red : $green) . ">$apparentPower&thinsp;VA</td>";
-        } elseif ($realPower > 0) {
-            $status[4] = "<td " . ($load >= 90 ? $red : $green) . ">$realPower&thinsp;W</td>";
+        # display apparent power and real power if exists; an estimate says so
+        if ($apparentPower > 0 || $realPower > 0) {
+            [$pText, $pNote] = nut_power_text($realPower, $realEst, $apparentPower, $apparentEst);
+            $status[4] = "<td " . ($load >= 90 ? $red : $green) . ($pNote !== '' ? " title='" . htmlspecialchars($pNote, ENT_QUOTES) . "'" : '') . ">$pText</td>";
         }
 
         if ($realPower > 0 && $apparentPower > 0) {

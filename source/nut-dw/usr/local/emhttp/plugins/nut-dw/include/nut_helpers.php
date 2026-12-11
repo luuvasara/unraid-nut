@@ -374,6 +374,37 @@ function nut_ups_overview($list) {
     return $out;
 }
 
+/* The variable names upsc reported (rows "key: value"); empty when the UPS could not be asked. */
+function nut_reported_vars($rows) {
+    $vars = [];
+    foreach ((array)$rows as $r) { $p = explode(':', (string)$r, 2); if (count($p) == 2 && trim($p[0]) !== '') $vars[trim($p[0])] = true; }
+    return $vars;
+}
+
+/* The text a statistics chart shows while it has no data. The collector records only what upsc reports, so a chart of
+ * a variable this UPS never reports would say "Waiting for Data..." for ever (4 of 7 charts on a common line-interactive
+ * model). It says so instead; "Waiting for Data..." stays for a reported value
+ * that has no sample yet, and when the UPS could not be asked. */
+function nut_chart_nodata($var, $reported) {
+    if (!$reported || isset($reported[$var])) return 'Waiting for Data...';
+    // one short line: the chart draws it as a single SVG text line (the status table shows a power estimate instead)
+    return "This UPS does not report $var";
+}
+
+/* Power shown in the status table, the dashboard and the footer. Many UPS models report only the load in % and a
+ * nominal rating, not their power draw: the plugin then estimates it (load % x nominal). An estimate is marked with
+ * "≈" and "(est.)", and $note says why, so it is not read as a measurement (ex. "Real Power: 216 W"
+ * was 40 % x 540 W on a UPS without ups.realpower). Plain text only: the dashboard splits the
+ * cell on its tags. Returns [text, note]; note is '' when nothing shown is estimated. */
+function nut_power_text($w, $wEst, $va, $vaEst) {
+    $W = $w > 0 ? ($wEst ? '&asymp;' : '') . intval($w) . '&thinsp;W' : '';
+    $VA = $va > 0 ? ($vaEst ? '&asymp;' : '') . intval($va) . '&thinsp;VA' : '';
+    $text = $W !== '' && $VA !== '' ? "$W ($VA)" : $W . $VA;
+    $est = array_merge($W !== '' && $wEst ? ['ups.realpower (W)'] : [], $VA !== '' && $vaEst ? ['ups.power (VA)'] : []);
+    if (!$est) return [$text, ''];
+    return ["$text (est.)", 'Estimated from the load and the nominal power: this UPS does not report ' . implode(' or ', $est) . '.'];
+}
+
 /* Command names (name => description) from `upscmd -l <ups>@<host>`; $target is already escaped. Empty on failure. */
 function nut_upscmd_list($target) {
     $lines = [];

@@ -151,27 +151,31 @@ try {
             if ($nut_loadunit == "VA" && $loadVA > 1 && $loadVA < 101) $load = $loadVA;
         }
 
-        # if no ups.power compute from load and ups.power.nominal
-        if ($apparentPower <= 0) $apparentPower = $powerNominal > 0 && $load ? round($powerNominal * $load * 0.01) : 0;
+        # if no ups.power compute from load and ups.power.nominal (an estimate, labelled as one)
+        $apparentEst = $apparentPower <= 0;
+        if ($apparentEst) $apparentPower = $powerNominal > 0 && $load ? round($powerNominal * $load * 0.01) : 0;
 
-        # if no ups.realpower compute from load and ups.realpower.nominal (in W)
-        if ($realPower <= 0) $realPower = $realPowerNominal > 0 && $load ? round($realPowerNominal * $load * 0.01) : 0;
+        # if no ups.realpower compute from load and ups.realpower.nominal (in W; an estimate, labelled as one)
+        $realEst = $realPower <= 0;
+        if ($realEst) $realPower = $realPowerNominal > 0 && $load ? round($realPowerNominal * $load * 0.01) : 0;
 
         $powerText = '';
         $powerTooltipData = '';
+        $rpT = ($realEst ? '&asymp;' : '') . "$realPower&thinsp;W" . ($realEst ? ' (estimated from the load)' : '');
+        $apT = ($apparentEst ? '&asymp;' : '') . "$apparentPower&thinsp;VA" . ($apparentEst ? ' (estimated from the load)' : '');
 
         if ($realPower > 0 && $apparentPower > 0) {
             # display load, real and apparent power
-            $powerText = "{$realPower}&thinsp;W&thinsp;({$apparentPower}&thinsp;VA)";
-            $powerTooltipData = "Load: $load&thinsp;% - Real Power: $realPower&thinsp;W - Apparent Power: $apparentPower&thinsp;VA";
+            $powerText = ($realEst ? '&asymp;' : '') . "{$realPower}&thinsp;W&thinsp;(" . ($apparentEst ? '&asymp;' : '') . "{$apparentPower}&thinsp;VA)";
+            $powerTooltipData = "Load: $load&thinsp;% - Real Power: $rpT - Apparent Power: $apT";
         } elseif ($realPower > 0 && $load) {
             # display load and real power
-            $powerText = "{$realPower}&thinsp;W";
-            $powerTooltipData = "Load: $load&thinsp;% - Real Power: $realPower&thinsp;W";
+            $powerText = ($realEst ? '&asymp;' : '') . "{$realPower}&thinsp;W";
+            $powerTooltipData = "Load: $load&thinsp;% - Real Power: $rpT";
         } elseif ($apparentPower > 0 && $load) {
             # display load and apparent power
-            $powerText = "{$apparentPower}&thinsp;VA";
-            $powerTooltipData = "Load: $load&thinsp;% - Apparent Power: $apparentPower&thinsp;VA";
+            $powerText = ($apparentEst ? '&asymp;' : '') . "{$apparentPower}&thinsp;VA";
+            $powerTooltipData = "Load: $load&thinsp;% - Apparent Power: $apT";
         } elseif ($load) {
             # display load
             $powerText = "{$load}&thinsp;%";
