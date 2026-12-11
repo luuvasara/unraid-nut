@@ -154,6 +154,11 @@ async function editor() {
     s = click(); const m = swals.length;
     if (s) s.failed();
     ok(swals.length > m && /may not have been saved/.test(swals[swals.length - 1]) && !off(), 'editor: a save request that fails is reported and Save comes back on');
+    // the field holds another name than the file in the editor (typed, no change event yet)
+    $('#editfile').val('/etc/nut/upsmon.conf');
+    s = click();
+    ok(s && sent(s) === '/etc/nut/ups.conf <- "UPS-CONF"', 'editor: Save sends the picked file that is loaded, not a name put into the field since (' + sent(s) + ')');
+    if (s) s.answer({ success: true, saved: 'x' });
     p.w.close();
 }
 
