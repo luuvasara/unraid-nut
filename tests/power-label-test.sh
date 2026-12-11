@@ -41,7 +41,7 @@ ok 'grep -q "&asymp;232&thinsp;W (est.)" <<<"$S"' "status table: the estimated p
 ok 'grep -q "does not report ups.realpower (W)" <<<"$S"' "status table: the cell says why it is an estimate"
 D=$(dash4 <<<"$S")
 # 8 pieces, as before the change (no tag added inside the cell); &thinsp; decodes to U+2009
-ok '[ "$D" = "8|≈232'$'\u2009''W (est.)" ]' "dashboard tile: the row splits into the same 8 pieces, the power reads ≈232 W (est.) ($D)"
+ok '[ "$D" = "8|≈232'$'\xe2\x80\x89''W (est.)" ]' "dashboard tile: the row splits into the same 8 pieces, the power reads ≈232 W (est.) ($D)"
 F=$(footer)
 ok 'grep -q "&asymp;232&thinsp;W" <<<"$F" && grep -q "Real Power: &amp;asymp;232&amp;thinsp;W (estimated from the load)" <<<"$F"' "footer: ≈232 W, tooltip says estimated from the load"
 ok '! grep -q "Real Power: 232&amp;thinsp;W" <<<"$F"' "footer: no bare \"Real Power: 232 W\""
@@ -51,7 +51,7 @@ ok '! grep -q "Real Power: 232&amp;thinsp;W" <<<"$F"' "footer: no bare \"Real Po
 S=$(status); F=$(footer)
 # the status answer is JSON ("<\/td>"): compare the decoded cell 4 (the power), as in section 1
 D=$(dash4 <<<"$S")
-ok '[ "$D" = "8|250'$'\u2009''W" ] && ! grep -q "asymp\|(est.)" <<<"$S"' "control: a reported ups.realpower is shown plain (250 W, no ≈, no est.) ($D)"
+ok '[ "$D" = "8|250'$'\xe2\x80\x89''W" ] && ! grep -q "asymp\|(est.)" <<<"$S"' "control: a reported ups.realpower is shown plain (250 W, no ≈, no est.) ($D)"
 ok 'grep -q "Real Power: 250&amp;thinsp;W'"'"'" <<<"$F"' "control: footer tooltip Real Power: 250 W, not estimated"
 
 # ---- 3. a manual nominal W (Settings, POWER=manual) is an estimate too ----

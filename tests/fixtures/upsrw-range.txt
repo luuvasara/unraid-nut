@@ -1,0 +1,29 @@
+[battery.charge.low]
+Remaining battery level when UPS switches to LB (percent)
+Type: RANGE NUMBER
+Option: "10-50" SELECTED
+
+[input.transfer.low]
+Input low voltage transfer point (V)
+Type: RANGE NUMBER
+Option: "160-170"
+Option: "180-190" SELECTED
+
+[input.transfer.high]
+Input high voltage transfer point (V)
+Type: RANGE NUMBER
+Option: "250-270" SELECTED
+
+[input.sensitivity]
+Input power sensitivity
+Type: ENUM
+Option: "low"
+Option: "medium" SELECTED
+Option: "high"
+
+[ups.delay.shutdown]
+Interval to wait after shutdown with delay command (seconds)
+Type: STRING
+Maximum length: 10
+Value: 20
+

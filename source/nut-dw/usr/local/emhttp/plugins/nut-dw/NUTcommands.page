@@ -267,16 +267,28 @@ $(function() {
                 $("#nutcmdarg").val("");
                 defaultNutCmdState();
             }
-        }, 'json');
+        }, 'json').fail(function() {
+            // no answer at all (the request failed): the buttons must not stay on "Please wait..."
+            swal("UPS Driver Response", "The request failed, so it is not known whether the UPS received the command.\nCheck the UPS state and the system log before trying again.", "error");
+            $("#nutcmdarg").val("");
+            defaultNutCmdState();
+        });
     });
     defaultNutCmdState();
 });
+// Outlets and variables are listed per UPS. Only the answer to the newest request is shown (an older one can arrive
+// later), and the rows keep the UPS that supplied them in data-ups: the buttons act on that UPS, not on whatever the
+// selector shows by then.
+var nutOutSeq = 0, nutRwSeq = 0;
 function nutOutLoad() {
-    var $msg = $("#nutoutmsg").text(""), $body = $("#nutoutbody").empty();
+    var $msg = $("#nutoutmsg").text(""), $body = $("#nutoutbody").empty().removeAttr("data-ups");
+    var ups = $("#nutoutups").val(), seq = ++nutOutSeq;
     $("#nutouttbl, #nutoutwarn").hide();
-    $.post('/plugins/nut-dw/include/nut_commands.php', {nutaction: "outlets", nutups: $("#nutoutups").val()}, function(data) {
+    $.post('/plugins/nut-dw/include/nut_commands.php', {nutaction: "outlets", nutups: ups}, function(data) {
+        if(seq !== nutOutSeq) return;
         var ids = (data && data.success && data.success.outlets) ? Object.keys(data.success.outlets) : [];
         if(!ids.length) { $msg.text("This UPS reports no switchable outlets."); return; }
+        $body.attr("data-ups", ups);
         $("#nutouttbl, #nutoutwarn").show();
         ids.forEach(function(id) {
             var o = data.success.outlets[id], $c = $("<td></td>");
@@ -287,7 +299,7 @@ function nutOutLoad() {
                 .append($("<td></td>").text(o.desc || "-")).append($("<td></td>").text(o.status || "-"))
                 .append($("<td></td>").text(o.switchable || "-")).append($c));
         });
-    }, 'json').fail(function() { $msg.text("There was an error retrieving the outlets (check the PHP logs)."); });
+    }, 'json').fail(function() { if(seq === nutOutSeq) $msg.text("There was an error retrieving the outlets (check the PHP logs)."); });
 }
 function nutOutRun(cmd, ups) {
     var req = {nutups: ups, nutcmdname: cmd, nutcmduser: $("input[name=nutcmduser]").val(), nutcmdpass: $("input[name=nutcmdpass]").val()};
@@ -302,7 +314,8 @@ function nutOutRun(cmd, ups) {
 $(function() {
     $("#nutoutups").on("change", nutOutLoad);
     $("#nutoutbody").on("click", ".nutoutbtn", function() {
-        var $b = $(this), cmd = $b.attr("data-cmd"), ups = $("#nutoutups").val(), $td = $b.closest("td");
+        var $b = $(this), cmd = $b.attr("data-cmd"), ups = $("#nutoutbody").attr("data-ups"), $td = $b.closest("td");
+        if(!ups) return;
         if($b.attr("data-act") === "on") { nutOutRun(cmd, ups); return; }
         // inline confirm instead of confirm(): the cell turns into a warning with Confirm / Cancel
         var $w = $("<span class='nut-outwarn'></span>").text("Cut power to the equipment on outlet " + $b.attr("data-id") + " (" + $b.attr("data-act") + ")? ");
@@ -316,14 +329,17 @@ function nutRwMsg(msg) {
     $("#nutrwbody").empty().append($("<tr><td colspan='4'></td></tr>").find("td").text(msg).end());
 }
 function nutRwLoad() {
+    var ups = $("#nutrwups").val(), seq = ++nutRwSeq;
+    $("#nutrwbody").removeAttr("data-ups");
     nutRwMsg("Please wait, retrieving variables...");
-    $.post('/plugins/nut-dw/include/nut_upsrw.php', {action: "list", nutups: $("#nutrwups").val()}, function(data) {
+    $.post('/plugins/nut-dw/include/nut_upsrw.php', {action: "list", nutups: ups}, function(data) {
+        if(seq !== nutRwSeq) return;
         var names = (data && data.success) ? Object.keys(data.success.vars) : [];
         if(!names.length) {
             nutRwMsg((data && data.error && data.error.response) ? $("<div>").html(data.error.response).text() : "No writable variables are available for this UPS.");
             return;
         }
-        var $body = $("#nutrwbody").empty();
+        var $body = $("#nutrwbody").empty().attr("data-ups", ups);
         names.forEach(function(name) {
             var v = data.success.vars[name], allowed, $in;
             if(v.type === "ENUM") {
@@ -342,14 +358,16 @@ function nutRwLoad() {
                 .append($("<td></td>").text(v.value))
                 .append($("<td></td>").append($in).append(" ").append($btn)));
         });
-    }, 'json').fail(function() { nutRwMsg("There was an error retrieving the variables (check the PHP logs)."); });
+    }, 'json').fail(function() { if(seq === nutRwSeq) nutRwMsg("There was an error retrieving the variables (check the PHP logs)."); });
 }
 $(function() {
     $("#nutrwups").on("change", nutRwLoad);
     $("#nutrwbody").on("click", ".nutrwbutton", function() {
+        var ups = $("#nutrwbody").attr("data-ups");
+        if(!ups) return;
         var $btn = $(this).prop("disabled", true);
         $.post('/plugins/nut-dw/include/nut_upsrw.php', {
-            action: "set", nutups: $("#nutrwups").val(), nutvar: $btn.attr("data-var"),
+            action: "set", nutups: ups, nutvar: $btn.attr("data-var"),
             nutvalue: $btn.closest("tr").find(".nutrwval").val(),
             nutcmduser: $("input[name=nutcmduser]").val(), nutcmdpass: $("input[name=nutcmdpass]").val()
         }, function(data) {

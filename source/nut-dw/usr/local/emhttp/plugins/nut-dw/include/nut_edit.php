@@ -19,11 +19,16 @@
  */
 $base = '/etc/nut/';
 $file = realpath($_GET['editfile'] ?? '');
-$editfile = 'Invalid File';
+$editfile = false;
 
 // only files directly inside /etc/nut may be opened
 if($file && is_file($file) && dirname($file).'/' === $base) {
     $editfile = file_get_contents($file);
+}
+// an error status, so the editor never takes a message for the contents of a file
+if($editfile === false) {
+    http_response_code(404);
+    $editfile = 'Invalid File';
 }
 echo json_encode($editfile);
 ?>

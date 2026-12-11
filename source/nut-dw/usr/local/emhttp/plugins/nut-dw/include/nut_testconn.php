@@ -23,12 +23,18 @@ header('Content-Type: application/json');
 
 const NUT_TEST_UPSC = 'timeout 5 /usr/bin/upsc ';
 
-/* hostname / IPv4, optionally with :port; bracketed IPv6 with optional :port; bare IPv6 */
+/* hostname / IPv4, optionally with :port; bracketed IPv6 with optional :port */
 function nut_testconn_valid_host($h) {
     $label = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
     $port  = '(?::[0-9]{1,5})?';
-    $re = "/^(?:$label(?:\\.$label)*$port|\\[[0-9A-Fa-f:.]+\\]$port|(?=(?:[^:]*:){2})[0-9A-Fa-f:.]+)$/D";
+    $re = "/^(?:$label(?:\\.$label)*$port|\\[[0-9A-Fa-f:.]+\\]$port)$/D";
     return is_string($h) && strlen($h) <= 255 && preg_match($re, $h) === 1;
+}
+
+/* An IPv6 address without brackets. NUT cuts host[:port] at the first colon unless the host is in brackets
+ * (upscli_splitaddr), so upsc and the MONITOR line of upsmon.conf cannot use it as typed. */
+function nut_testconn_bare_ipv6($h) {
+    return is_string($h) && filter_var($h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
 }
 
 /* no leading "-", so "name@host" can never be taken for an option */
@@ -50,7 +56,8 @@ function nut_testconn_run($cmd) {
 
 function nut_testconn($host, $name) {
     $res = ['ok' => false, 'lines' => []];
-    if (!nut_testconn_valid_host($host)) { $res['lines'][] = ['fail', 'Invalid host: use a hostname, IPv4 or IPv6 address (optionally with :port).']; return $res; }
+    if (nut_testconn_bare_ipv6($host)) { $res['lines'][] = ['fail', "Put the IPv6 address in square brackets: [$host] (with a port: [$host]:3493). Without them NUT takes what follows the first colon for a port."]; return $res; }
+    if (!nut_testconn_valid_host($host)) { $res['lines'][] = ['fail', 'Invalid host: use a hostname, an IPv4 address or an IPv6 address in square brackets (optionally with :port).']; return $res; }
     if (!nut_testconn_valid_name($name)) { $res['lines'][] = ['fail', 'Invalid UPS name: use only letters, digits, dot, underscore and dash.']; return $res; }
 
     [$code, $list, $err] = nut_testconn_run(NUT_TEST_UPSC . '-l ' . escapeshellarg($host));

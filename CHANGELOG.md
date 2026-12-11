@@ -2,6 +2,20 @@
 
 Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file.
 
+## 2026.12.11b
+- Shutdown on battery: with the plugin's network guard active and a LAN address in "IP address of the NUT master", the shutdown criteria from the settings (timer, battery level, runtime) were not applied, because the UPS was taken for a different one. They apply again. A timer written with a leading zero (ex. 08) no longer stops the countdown with an error.
+- Debug package: user names and passwords are now removed whatever characters they contain (a password with / . * or [ could stay in the package). Passwords in a hand-written upsmon.conf, SNMPv3 and login settings in ups.conf, the certificate password and the UPS serial number in the settings copy are removed too. A file that cannot be anonymized is left out and named in redaction-failed.txt.
+- Reset Config: the default configuration is now prepared and checked first. If the flash drive is full or read-only, the reset stops with an error and the current configuration stays (before, it could be deleted and the reset still reported success).
+- NUT Scanner: when the SNMP scan is not available, the scanner's help text was written to ups.conf as if it were a UPS. Only a found device is written now, and the USB scan still runs.
+- UPS Commands: after switching between UPS devices, the outlet buttons and "Set" act on the UPS whose rows are shown; an answer that arrives late for another UPS is ignored.
+- UPS Commands: range variables show their current value (before: the allowed range). A command or a new value that the UPS does not answer ends after 30 seconds with a message that the UPS may or may not have acted, instead of leaving the page waiting.
+- UPS Commands: when the request for a command fails, the page says so and the buttons no longer stay on "Please wait...".
+- Configuration Editor: Save is available only once a file has loaded, and saves that file. A file that failed to load, or is still loading, can no longer be overwritten with the text of the previous one. Two saves of one file at the same time can no longer leave the flash drive and /etc/nut with different contents.
+- NUT Statistics: chart titles with an apostrophe, a backslash or an ampersand are shown as typed (a backslash stopped all charts). Two collection runs at the same time no longer lose a chart's data.
+- Connection Test: an IPv6 address without square brackets is answered with how to write it (ex. [2001:db8::5]); the help of the address field says so too.
+- Dashboard and footer: returning to a browser tab that was hidden starts one status request, not two.
+- NUT Settings: the page no longer changes the numbering of the tabs after it (the tab panels of NUT Details, the editor and the others had ids that matched no tab, which screen readers rely on).
+
 ## 2026.12.11a
 - Power draw that the UPS does not measure is marked as an estimate. Many UPS models report only the load in % and a nominal rating, not ups.realpower; the plugin then calculates load x nominal power. The status table, the dashboard and the footer now show it as "~232 W (est.)" (in the page: an "almost equal" sign), with the reason in the tooltip, instead of presenting it as "Real Power". A UPS that reports its power still shows the measured value.
 - The status table's two "UPS Load" columns are now "Power Draw" (W/VA) and "UPS Load" (%).

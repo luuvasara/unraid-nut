@@ -32,11 +32,29 @@ if ($editfile && is_file($editfile) && dirname($editfile).'/' === $base && array
         mkdir($plgpath);
     }
 
-    // save conf file to flash drive regardless of mode (temp file + rename, so a failed write can't truncate it)
-    $flash_ok = file_put_contents($plgfile.'.tmp', $editdata) !== false && rename($plgfile.'.tmp', $plgfile);
+    // one save of a file at a time: both copies are written under the same lock, so two saves cannot leave the
+    // flash drive and /etc/nut with different contents. A save waits up to 5 seconds for the one before it.
+    $return_var = false;
+    $locked = false;
+    $lock = fopen('/var/run/nut-dw-save-'.basename($editfile).'.lock', 'ce');
+    for ($i = 0; $lock && !($locked = flock($lock, LOCK_EX | LOCK_NB)) && $i < 50; $i++) {
+        usleep(100000);
+    }
+    if ($locked) {
+        // save conf file to flash drive regardless of mode (own temp file + rename, so a failed write can't truncate it)
+        $tmp = $plgfile.'.'.getmypid().'.tmp';
+        $flash_ok = file_put_contents($tmp, $editdata) !== false && rename($tmp, $plgfile);
+        if (!$flash_ok) {
+            @unlink($tmp);
+        }
 
-    // save conf file to local system as well
-    $return_var = $flash_ok && file_put_contents($editfile, $editdata, LOCK_EX) !== false;
+        // save conf file to local system as well
+        $return_var = $flash_ok && file_put_contents($editfile, $editdata, LOCK_EX) !== false;
+        flock($lock, LOCK_UN);
+    }
+    if ($lock) {
+        fclose($lock);
+    }
 } else {
     $return_var = false;
 }

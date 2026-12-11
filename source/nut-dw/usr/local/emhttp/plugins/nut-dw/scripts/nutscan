@@ -49,13 +49,22 @@ echo "NUT Scanner is now searching for UPS devices..."
 echo "#####################################################"
 echo ""
 
+# A scan result is a UPS configuration only if it has a device section ("[name]"). nut-scanner also prints other
+# text with exit status 0: asked for a scan it cannot do (-S without a loadable SNMP library), it prints its usage help.
+has_device() { grep -q '^\[[^]][^]]*\]' <<< "$1"; }
+
 if [[ "$SNMPSTART" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$SNMPEND" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     SCANRESULT=$(/usr/bin/nut-scanner -U -N -S -s "$SNMPSTART" -e "$SNMPEND" 2>/dev/null)
+    if [ -n "$SCANRESULT" ] && ! has_device "$SCANRESULT"; then
+        echo "The SNMP scan is not available on this system, scanning for USB devices only..."
+        echo ""
+        SCANRESULT=$(/usr/bin/nut-scanner -U -N 2>/dev/null)
+    fi
 else
     SCANRESULT=$(/usr/bin/nut-scanner -U -N 2>/dev/null)
 fi
 
-if [ -z "$SCANRESULT" ]; then
+if ! has_device "$SCANRESULT"; then
     echo "NO DEVICES FOUND"
     SCANFAILED="yes"
 else

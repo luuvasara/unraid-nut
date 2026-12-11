@@ -1,1 +1,4 @@
 andrebrait/NUT-unRAID b7a94ce74dacb9e93d1e22f24a8e372cd1e73f90 build/ (recipes, nut.json, nut_build.py, release_watch.py, locks)
+nut_build.py and release_watch.py are kept as the record of how the default NUT package was built. They expect the layout of
+their own repository (this folder as <repo>/build, the plugin file as plugin/nut3.plg) and are not meant to be run
+from here; verify.sh is the part that belongs to this repository.

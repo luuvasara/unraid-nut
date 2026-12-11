@@ -22,7 +22,8 @@
 
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) return;
-        Object.keys(skipped).forEach(function (n) { delete skipped[n]; pollers[n](); });
+        // the timer armed by the skip is dropped first: it could fire while this poll is still waiting for its answer
+        Object.keys(skipped).forEach(function (n) { delete skipped[n]; clearTimeout(window.timers[n]); pollers[n](); });
     });
 
     function setIcon($i, cls, title) {

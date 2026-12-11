@@ -8,7 +8,8 @@
 #
 # stable: downloads the release tarball for <version> (e.g. 2.8.5).
 # master: clones networkupstools/nut and checks out <git-ref>; the package version is
-#         taken from the checked-out tree (configure.ac), so <git-ref> may be a branch/tag/sha.
+#         taken from the checked-out tree (its version script, or configure.ac in older trees),
+#         so <git-ref> may be a branch/tag/sha.
 # 15.0 builds the ".ssl11" package (Unraid 6.10-6.12), current builds ".ssl31" (Unraid 7.x).
 #
 # The build runs in a throwaway aclemons/slackware container on the docker host given as
@@ -93,8 +94,24 @@ else
     git checkout -q "$REF"
     ./autogen.sh >/dev/null
 fi
-VER=$(grep -m1 '^AC_INIT' configure.ac | sed 's/.*\[\([0-9][^]]*\)\].*/\1/;s/^\([0-9.]*\).*/\1/')
-[ "$FLAVOR" = stable ] && VER=$REF
+# --- nut tree version ---
+# The package version of a git checkout, read in the tree's top folder. Current NUT trees get it from
+# tools/gitlog2version.sh (AC_INIT only calls that script); older ones have the number in AC_INIT itself.
+# Anything that is not a dotted number stops the build: the package must never be named "nut--x86_64-...".
+nut_tree_version() {
+    local v=""
+    if [ -f tools/gitlog2version.sh ]; then
+        v=$(NUT_VERSION_QUERY=VER50 sh ./tools/gitlog2version.sh 2>/dev/null) || v=""
+    fi
+    [ -n "$v" ] || v=$(grep -m1 '^AC_INIT' configure.ac | sed -n 's/.*\[\([0-9][0-9.]*\)[^]]*\].*/\1/p')
+    if [[ ! "$v" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+        echo "build-nut: no usable NUT version found in this tree (got '$v')" >&2
+        return 1
+    fi
+    echo "$v"
+}
+# --- end nut tree version ---
+if [ "$FLAVOR" = stable ]; then VER=$REF; else VER=$(nut_tree_version) || exit 1; fi
 echo "NUT version: $VER"
 
 SRC=$PWD

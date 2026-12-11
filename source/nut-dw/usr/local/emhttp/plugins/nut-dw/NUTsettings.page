@@ -243,6 +243,7 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
             <p>The IP address of the NUT master server (the UPS is connected to) to monitor.</p>
             <p>In <strong><em>Standalone</em></strong> and <strong><em>Netserver</em></strong> modes, this setting should be <strong><em>127.0.0.1</em></strong></p>
             <p>In <strong><em>manual configuration</em></strong> mode, this setting controls which NUT master server the GUI dashboards will show information for.</p>
+            <p>An IPv6 address is written in square brackets, for example <strong><em>[2001:db8::5]</em></strong> (with a port: <strong><em>[2001:db8::5]:3493</em></strong>). Without brackets NUT reads what follows the first colon as the port.</p>
         </blockquote>
         <div id="TESTCONN" style="display:none">
             <dl>
@@ -663,14 +664,14 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
             <dt><label for="BATTTESTWDAY">Day and Hour:</label></dt>
             <dd>
                 <select class="nut-run" id="BATTTESTWDAY" name="BATTTESTWDAY" size="1">
-                    <? foreach(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as $i => $d) echo mk_option($nut_batttest_wday, (string)$i, $d); ?>
+                    <? foreach(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as $nut_i => $nut_d) echo mk_option($nut_batttest_wday, (string)$nut_i, $nut_d); ?>
                 </select>
                 <select class="nut-run" id="BATTTESTMDAY" name="BATTTESTMDAY" size="1">
-                    <? for($i = 1; $i <= 28; $i++) echo mk_option($nut_batttest_mday, (string)$i, "Day $i"); ?>
+                    <? for($nut_i = 1; $nut_i <= 28; $nut_i++) echo mk_option($nut_batttest_mday, (string)$nut_i, "Day $nut_i"); ?>
                 </select>
                 at
                 <select class="nut-run" id="BATTTESTHOUR" name="BATTTESTHOUR" size="1">
-                    <? for($i = 0; $i < 24; $i++) echo mk_option($nut_batttest_hour, (string)$i, sprintf('%02d:00', $i)); ?>
+                    <? for($nut_i = 0; $nut_i < 24; $nut_i++) echo mk_option($nut_batttest_hour, (string)$nut_i, sprintf('%02d:00', $nut_i)); ?>
                 </select>
             </dd>
             <dt><label for="BATTTESTTYPE">Test Type:</label></dt>

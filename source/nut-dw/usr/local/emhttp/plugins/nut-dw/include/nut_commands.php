@@ -48,32 +48,10 @@ try {
         $nutcmd_ip = escapeshellarg($nutups_list[$nutups]);
         $nutcmd_arg = (isset($_POST["nutcmdarg"]) && !empty($_POST["nutcmdarg"])) ? escapeshellarg($_POST["nutcmdarg"]) : false;
 
-        $nutcmd_retval = -1;
-        $nutcmd_retarr = [];
-
-        if(isset($_POST["nutcmdwait"])) {
-            if($nutcmd_arg) {
-                exec("upscmd -u $nutcmd_user -p $nutcmd_pass -w $nutcmd_ups@$nutcmd_ip $nutcmd $nutcmd_arg 2>&1", $nutcmd_retarr, $nutcmd_retval);
-            } else {
-                exec("upscmd -u $nutcmd_user -p $nutcmd_pass -w $nutcmd_ups@$nutcmd_ip $nutcmd 2>&1", $nutcmd_retarr, $nutcmd_retval);
-            }
-            if($nutcmd_retval === 0) {
-                $resp["success"]["response"] = htmlspecialchars(implode(PHP_EOL, $nutcmd_retarr) ?? "");
-            } else {
-                $resp["error"]["response"] = htmlspecialchars(implode(PHP_EOL, $nutcmd_retarr) ?? "");
-            }
-        } else {
-            if($nutcmd_arg) {
-                exec("upscmd -u $nutcmd_user -p $nutcmd_pass $nutcmd_ups@$nutcmd_ip $nutcmd $nutcmd_arg 2>&1", $nutcmd_retarr, $nutcmd_retval);
-            } else {
-                exec("upscmd -u $nutcmd_user -p $nutcmd_pass $nutcmd_ups@$nutcmd_ip $nutcmd 2>&1", $nutcmd_retarr, $nutcmd_retval);
-            }
-            if($nutcmd_retval === 0) {
-                $resp["success"]["response"] = htmlspecialchars(implode(PHP_EOL, $nutcmd_retarr) ?? "");
-            } else {
-                $resp["error"]["response"] = htmlspecialchars(implode(PHP_EOL, $nutcmd_retarr) ?? "");
-            }
-        }
+        // -w: wait for the driver's answer; the whole call runs under a deadline either way (nut_client_set)
+        $nutcmd_wait = isset($_POST["nutcmdwait"]) ? "-w " : "";
+        [$nutcmd_ok, $nutcmd_text] = nut_client_set("upscmd -u $nutcmd_user -p $nutcmd_pass $nutcmd_wait$nutcmd_ups@$nutcmd_ip $nutcmd" . ($nutcmd_arg ? " $nutcmd_arg" : ""));
+        $resp[$nutcmd_ok ? "success" : "error"]["response"] = htmlspecialchars($nutcmd_text);
     } else {
         $resp["error"]["response"] = "Missing required POST variables!";
     }

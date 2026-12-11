@@ -127,10 +127,14 @@ then
             echo "Error: Malformed shutdown criteria, defaulting to ${TIMER} seconds timer..." | logger -t "nut-notify[$$]"
         fi
 
-        # only the GUI-configured UPS drives the shutdown criteria; others are monitor-only here
-        if [ -n "$UPSNAME" ] && [ "$UPSNAME" != "${NAME}@${IPADDR}" ]; then
+        # only the GUI-configured UPS drives the shutdown criteria; others are monitor-only here.
+        # upsmon names the UPS as its MONITOR line does, and line 1 of upsmon.conf is the GUI's line as rc.nut wrote
+        # it: with the network guard on that is NAME@127.0.0.1 even when the address in the settings is a LAN one.
+        GUIUPS="$(awk 'NR == 1 && $1 == "MONITOR" { print $2 } NR > 1 { exit }' /etc/nut/upsmon.conf 2>/dev/null)"
+        [ -n "$GUIUPS" ] || GUIUPS="${NAME}@${IPADDR}"
+        if [ -n "$UPSNAME" ] && [ "$UPSNAME" != "$GUIUPS" ] && [ "$UPSNAME" != "${NAME}@${IPADDR}" ]; then
             SHUTDOWN="none"
-            MESSAGE="This is not the UPS configured for shutdown in the GUI ([${NAME}@${IPADDR}])."
+            MESSAGE="This is not the UPS configured for shutdown in the GUI ([${GUIUPS}])."
         fi
 
         # full manual mode: the GUI shutdown criteria are hidden, so they must not act; upsmon.conf decides
@@ -162,7 +166,8 @@ then
             echo "Shutdown criteria are now being monitored..." | logger -t "nut-notify[$$]"
 
             if [ "$SHUTDOWN" == "sec_timer" ]; then
-                (( n = TIMER ))
+                # 10#: a leading zero ("08") must not make bash read the number as octal
+                n=$(( 10#$TIMER ))
                 # Loop with one second interval to allow SIGTERM reception.
                 while [ $n -ne 0 ]
                 do

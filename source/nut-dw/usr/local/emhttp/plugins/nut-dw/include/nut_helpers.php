@@ -22,6 +22,34 @@
  * stalls past the client library's own connect timeout. */
 const NUT_CLIENT_TIMEOUT = '/usr/bin/timeout -k 2 15 ';
 
+/* The same for calls that change something on the UPS (upsrw -s, upscmd): longer than their own wait for the
+ * driver's answer (-w, 10 seconds by default), so the deadline only ends a call that hangs. */
+const NUT_CLIENT_SET_SECONDS = 30;
+const NUT_CLIENT_SET_TIMEOUT = '/usr/bin/timeout -k 2 ' . NUT_CLIENT_SET_SECONDS . ' ';
+
+/* Run a upsrw -s / upscmd command line (arguments already escaped) under that deadline.
+ * Returns [true|false, text]: timeout exits with 124 at the deadline (137 if the kill after -k was needed);
+ * then nobody knows whether the UPS acted, and the text says so. */
+function nut_client_set($cmd) {
+    $out = [];
+    $ret = -1;
+    exec(NUT_CLIENT_SET_TIMEOUT . $cmd . ' 2>&1', $out, $ret);
+    if ($ret === 124 || $ret === 137) {
+        return [false, 'No answer within ' . NUT_CLIENT_SET_SECONDS . ' seconds, the request was stopped. The UPS may or may not have acted on it: check its state before trying again.'];
+    }
+    return [$ret === 0, implode(PHP_EOL, $out)];
+}
+
+/* A JS string literal for inline script: JSON with < > & ' " written as \uXXXX, so no text can end the string or
+ * the script element, and backslashes arrive as typed. $decode: the text is HTML-escaped (as nut_config.php
+ * returns it) but the script uses it as plain text, so the entities are turned back first. */
+function nut_js_string($s, $decode = false) {
+    $s = (string)$s;
+    if ($decode) $s = htmlspecialchars_decode($s, ENT_QUOTES);
+    $j = json_encode($s, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    return $j === false ? '""' : $j;
+}
+
 /* Run upsc with the given (already escaped) arguments. Returns the exit
  * code, fills $out with the stdout lines and tells whether upsd itself
  * could not be reached (as opposed to it answering with an error). */
@@ -296,7 +324,9 @@ function nut_ups_list($gui_name, $gui_ip) {
 
 /* Parse the output of `upsrw <ups>` into [name => [desc, type, value, options[], maxlen]].
  * Blocks look like "[var]", a description line, "Type: ENUM|RANGE|NUMBER|STRING", "Option: ..." lines,
- * "Maximum length: n" and "Value: v". RANGE options are "min max" or "min - max". */
+ * "Maximum length: n" and "Value: v". RANGE options are "min max" or "min - max".
+ * ENUM and RANGE blocks have no Value line. For ENUM the option marked SELECTED is the value. For RANGE the mark
+ * only says that the value lies inside that range, so the value stays empty here (see nut_fill_upsrw_values). */
 function nut_parse_upsrw($lines) {
     $vars = [];
     $cur = null;
@@ -313,12 +343,25 @@ function nut_parse_upsrw($lines) {
             $vars[$cur]['maxlen'] = (int)$m[1];
         } elseif (preg_match('/^Option: "(.*)"( SELECTED)?$/', $line, $m)) {
             $vars[$cur]['options'][] = $m[1];
-            if (!empty($m[2])) $vars[$cur]['value'] = $m[1]; // ENUM blocks have no Value line
+            if (!empty($m[2]) && $vars[$cur]['type'] !== 'RANGE') $vars[$cur]['value'] = $m[1];
         } elseif (preg_match('/^Value: ?(.*)$/', $line, $m)) {
             $vars[$cur]['value'] = $m[1];
         } elseif ($vars[$cur]['desc'] === '') {
             $vars[$cur]['desc'] = $line;
         }
+    }
+    return $vars;
+}
+
+/* Fill the current value of the variables upsrw printed none for (RANGE) from upsc rows ("name: value"). */
+function nut_fill_upsrw_values($vars, $rows) {
+    $now = [];
+    foreach ($rows as $row) {
+        $kv = explode(': ', $row, 2);
+        if (count($kv) === 2) $now[$kv[0]] = $kv[1];
+    }
+    foreach ($vars as $name => $v) {
+        if ($v['value'] === '' && $v['type'] === 'RANGE' && isset($now[$name])) $vars[$name]['value'] = $now[$name];
     }
     return $vars;
 }

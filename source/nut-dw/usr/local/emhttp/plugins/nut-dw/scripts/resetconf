@@ -19,35 +19,59 @@
 BOOT="/boot/config/plugins/nut-dw"
 DOCROOT="/usr/local/emhttp/plugins/nut-dw"
 
+# The new configuration is built and checked in staging folders first (on the flash drive and next to /etc/nut).
+# The current one is only replaced once that worked, so a full or read-only flash drive cannot leave NUT without one.
+STAGE="$BOOT/reset-new"
+RAMSTAGE="/etc/nut.reset-new"
+
+unchanged() {
+    rm -rf "$STAGE" "$RAMSTAGE"
+    echo ""
+    echo "ERROR: $1"
+    echo "The NUT configuration was NOT reset: the current configuration is unchanged."
+    echo "Check that the USB flash drive is writable and has free space, then try again."
+    exit 1
+}
+
+broken() {
+    echo ""
+    echo "ERROR: $1"
+    echo "The reset stopped halfway: run 'Reset Config' again before starting NUT."
+    exit 1
+}
+
+echo "Preparing the default configuration files from package..."
+rm -rf "$STAGE" "$RAMSTAGE"
+mkdir -p "$STAGE/ups" || unchanged "The staging folder $STAGE could not be created."
+cp -f $DOCROOT/default.cfg "$STAGE/nut-dw.cfg" || unchanged "The default settings could not be copied to the flash drive."
+for key in MONPASS SLAVEPASS; do
+    pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
+    [ ${#pw} -eq 20 ] || unchanged "No random password could be generated."
+    sed -i "s|^${key}=.*|${key}=\"$(printf '%s' "$pw" | base64)\"|" "$STAGE/nut-dw.cfg" || unchanged "The default settings could not be written to the flash drive."
+done
+cp -rf $DOCROOT/nut-defaults/* "$STAGE/ups/" || unchanged "The default NUT files could not be copied to the flash drive."
+# every packaged default has to be there in full before anything is replaced
+for f in "$DOCROOT"/nut-defaults/*; do
+    cmp -s "$f" "$STAGE/ups/$(basename "$f")" || unchanged "$(basename "$f") did not arrive on the flash drive in full."
+done
+[ "$(wc -l < "$STAGE/nut-dw.cfg")" -eq "$(wc -l < $DOCROOT/default.cfg)" ] || unchanged "The default settings did not arrive on the flash drive in full."
+pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
+[ ${#pw} -eq 20 ] || unchanged "No random password could be generated."
+sed -i "s/^password = adminpass$/password = ${pw}/" "$STAGE/ups/upsd.users" || unchanged "The admin password could not be set."
+if grep -q '^password = adminpass$' "$STAGE/ups/upsd.users"; then unchanged "The admin password could not be set."; fi
+mkdir "$RAMSTAGE" && cp -rf "$STAGE"/ups/* "$RAMSTAGE"/ || unchanged "The default NUT files could not be copied to /etc."
+
 echo "Making sure all existing NUT services are stopped (before config reset)..."
 if [ -x /etc/rc.d/rc.nut ]; then
     /etc/rc.d/rc.nut stop 1>/dev/null
 fi
 
-echo "Deleting existing configuration files and folders..."
-rm -f $BOOT/nut-dw.cfg
-rm -rf /etc/nut
-rm -rf $BOOT/ups
+echo "Replacing existing configuration files and folders..."
+rm -rf $BOOT/ups && mv "$STAGE/ups" $BOOT/ups || broken "The NUT files on the flash drive could not be replaced."
+mv -f "$STAGE/nut-dw.cfg" $BOOT/nut-dw.cfg || broken "The settings file on the flash drive could not be replaced."
+rm -rf /etc/nut && mv "$RAMSTAGE" /etc/nut || broken "The NUT files in /etc/nut could not be replaced."
+rm -rf "$STAGE"
 rm -f /boot/config/plugins/nut-dw/migration-*
-
-echo "Recreating configuration folders..."
-if [ ! -d /etc/nut ]; then
-    mkdir /etc/nut
-fi
-
-if [ ! -d $BOOT/ups ]; then
-    mkdir $BOOT/ups
-fi
-
-echo "Pulling default configuration files from package..."
-cp -f $DOCROOT/default.cfg $BOOT/nut-dw.cfg
-for key in MONPASS SLAVEPASS; do
-    pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
-    sed -i "s|^${key}=.*|${key}=\"$(printf '%s' "$pw" | base64)\"|" "$BOOT/nut-dw.cfg"
-done
-cp -rf $DOCROOT/nut-defaults/* $BOOT/ups/
-sed -i "s/^password = adminpass$/password = $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)/" $BOOT/ups/upsd.users
-cp -rf $BOOT/ups/* /etc/nut/
 
 echo "Setting up permissions on configuration locations..."
 chown root:nut /etc/nut

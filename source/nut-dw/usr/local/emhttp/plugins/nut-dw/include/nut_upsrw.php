@@ -41,6 +41,12 @@ try {
         if ($rw_ret !== 0) {
             $resp["error"]["response"] = htmlspecialchars(implode(PHP_EOL, $rw_out));
         } elseif ($action === "list") {
+            // upsrw prints no current value for RANGE variables: read those with upsc
+            $missing = array_filter($vars, function ($v) { return $v['type'] === 'RANGE' && $v['value'] === ''; });
+            if ($missing) {
+                nut_upsc($target, $now_rows, $now_unreach);
+                $vars = nut_fill_upsrw_values($vars, $now_rows);
+            }
             $resp["success"]["vars"] = $vars;
         } else {
             $name = $_POST["nutvar"] ?? "";
@@ -55,9 +61,8 @@ try {
             } elseif (($check = nut_check_upsrw_value($vars[$name], $value)) !== null) {
                 $resp["error"]["response"] = htmlspecialchars($check);
             } else {
-                $rw_out = [];
-                exec("upsrw -s " . escapeshellarg("$name=$value") . " -u " . escapeshellarg($user) . " -p " . escapeshellarg($pass) . " $target 2>&1", $rw_out, $rw_ret);
-                $resp[$rw_ret === 0 ? "success" : "error"]["response"] = htmlspecialchars(implode(PHP_EOL, $rw_out));
+                [$rw_ok, $rw_text] = nut_client_set("upsrw -s " . escapeshellarg("$name=$value") . " -u " . escapeshellarg($user) . " -p " . escapeshellarg($pass) . " $target");
+                $resp[$rw_ok ? "success" : "error"]["response"] = htmlspecialchars($rw_text);
             }
         }
     }

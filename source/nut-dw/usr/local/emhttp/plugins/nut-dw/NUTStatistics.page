@@ -181,63 +181,63 @@ var NCchart7 = new ApexCharts(document.querySelector('#NCchart7'), $.extend(true
 
 function updateNUTcharts() {
   <?if($c1_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c1_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c1_var, true)?>) + '.json', function(response) {
     NCchart1.updateSeries([{
-      name: "<?=$c1_txt?>",
+      name: <?=nut_js_string($c1_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c2_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c2_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c2_var, true)?>) + '.json', function(response) {
     NCchart2.updateSeries([{
-      name: "<?=$c2_txt?>",
+      name: <?=nut_js_string($c2_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c3_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c3_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c3_var, true)?>) + '.json', function(response) {
     NCchart3.updateSeries([{
-      name: "<?=$c3_txt?>",
+      name: <?=nut_js_string($c3_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c4_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c4_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c4_var, true)?>) + '.json', function(response) {
     NCchart4.updateSeries([{
-      name: "<?=$c4_txt?>",
+      name: <?=nut_js_string($c4_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c5_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c5_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c5_var, true)?>) + '.json', function(response) {
     NCchart5.updateSeries([{
-      name: "<?=$c5_txt?>",
+      name: <?=nut_js_string($c5_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c6_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c6_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c6_var, true)?>) + '.json', function(response) {
     NCchart6.updateSeries([{
-      name: "<?=$c6_txt?>",
+      name: <?=nut_js_string($c6_txt)?>,
       data: response.data
     }])
   });
   <?endif;?>
 
   <?if($c7_var != "disable"):?>
-  $.getJSON('/plugins/nut-dw/nutstats/<?=$c7_var?>.json', function(response) {
+  $.getJSON('/plugins/nut-dw/nutstats/' + encodeURIComponent(<?=nut_js_string($c7_var, true)?>) + '.json', function(response) {
     NCchart7.updateSeries([{
-      name: "<?=$c7_txt?>",
+      name: <?=nut_js_string($c7_txt)?>,
       data: response.data
     }])
   });
@@ -252,37 +252,37 @@ function updateNUTcharts() {
 $(function() {
   <?if($c1_var != "disable"):?>
   NCchart1.render();
-  NCchart1.updateOptions({title: { text: '<?=$c1_txt?>' }})
+  NCchart1.updateOptions({title: { text: <?=nut_js_string($c1_txt, true)?> }})
   <?endif;?>
 
   <?if($c2_var != "disable"):?>
   NCchart2.render();
-  NCchart2.updateOptions({title: { text: '<?=$c2_txt?>' }})
+  NCchart2.updateOptions({title: { text: <?=nut_js_string($c2_txt, true)?> }})
   <?endif;?>
 
   <?if($c3_var != "disable"):?>
   NCchart3.render();
-  NCchart3.updateOptions({title: { text: '<?=$c3_txt?>' }})
+  NCchart3.updateOptions({title: { text: <?=nut_js_string($c3_txt, true)?> }})
   <?endif;?>
 
   <?if($c4_var != "disable"):?>
   NCchart4.render();
-  NCchart4.updateOptions({title: { text: '<?=$c4_txt?>' }})
+  NCchart4.updateOptions({title: { text: <?=nut_js_string($c4_txt, true)?> }})
   <?endif;?>
 
   <?if($c5_var != "disable"):?>
   NCchart5.render();
-  NCchart5.updateOptions({title: { text: '<?=$c5_txt?>' }})
+  NCchart5.updateOptions({title: { text: <?=nut_js_string($c5_txt, true)?> }})
   <?endif;?>
 
   <?if($c6_var != "disable"):?>
   NCchart6.render();
-  NCchart6.updateOptions({title: { text: '<?=$c6_txt?>' }})
+  NCchart6.updateOptions({title: { text: <?=nut_js_string($c6_txt, true)?> }})
   <?endif;?>
 
   <?if($c7_var != "disable"):?>
   NCchart7.render();
-  NCchart7.updateOptions({title: { text: '<?=$c7_txt?>' }})
+  NCchart7.updateOptions({title: { text: <?=nut_js_string($c7_txt, true)?> }})
   <?endif;?>
 
   updateNUTcharts();

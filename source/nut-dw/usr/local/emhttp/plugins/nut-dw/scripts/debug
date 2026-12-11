@@ -61,43 +61,96 @@ SLAVEPASSDEC="$(echo "$SLAVEPASS" | base64 --decode)"
 [ -f /boot/config/plugins/nut-dw/ups/xnut-nospam.conf ] && cp -f /boot/config/plugins/nut-dw/ups/xnut-nospam.conf $DEBUGROOT/USB/xnut-nospam.conf.txt 2>&1
 
 # anonymize files to be packaged as much as possible
-[ -f $DEBUGROOT/PLUGIN/nut-dw.cfg.txt ] && sed -i '/MONUSER=/c\MONUSER="USER-REMOVED"' $DEBUGROOT/PLUGIN/nut-dw.cfg.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-dw.cfg.txt ] && sed -i '/SLAVEUSER=/c\SLAVEUSER="USER-REMOVED"' $DEBUGROOT/PLUGIN/nut-dw.cfg.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-dw.cfg.txt ] && sed -i '/MONPASS=/c\MONPASS="PASS-REMOVED"' $DEBUGROOT/PLUGIN/nut-dw.cfg.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-dw.cfg.txt ] && sed -i '/SLAVEPASS=/c\SLAVEPASS="PASS-REMOVED"' $DEBUGROOT/PLUGIN/nut-dw.cfg.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-dw.cfg.txt ] && sed -i '/COMMUNITY=/c\COMMUNITY="COMMUNITY-REMOVED"' $DEBUGROOT/PLUGIN/nut-dw.cfg.txt 2>&1
+# User names and passwords are taken out in two ways. Lines whose layout says where they are (cfg keys, "password ="
+# lines, MONITOR lines) are rewritten whatever they hold, so a password this script does not know (manual mode) goes
+# too. The names and passwords from the settings are then replaced wherever else they appear, as plain text: they
+# may hold / . * [ & or a backslash, which sed would read as part of its expression.
+# A file that could not be anonymized is left out of the package and listed in PLUGIN/redaction-failed.txt.
+redact_drop() {
+    rm -f "$1" "$1.redact"
+    echo "${1#"$DEBUGROOT"/} was left out: it could not be anonymized." >> $DEBUGROOT/PLUGIN/redaction-failed.txt
+}
 
-[ -f $DEBUGROOT/RAM/ups.conf.txt ] && sed -i '/community/c\community = COMMUNITY-REMOVED' $DEBUGROOT/RAM/ups.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/ups.conf.txt ] && sed -i '/community/c\community = COMMUNITY-REMOVED' $DEBUGROOT/USB/ups.conf.txt 2>&1
-[ -f $DEBUGROOT/RAM/ups.conf.txt ] && sed -i '/serial/c\serial = "REMOVED"' $DEBUGROOT/RAM/ups.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/ups.conf.txt ] && sed -i '/serial/c\serial = "REMOVED"' $DEBUGROOT/USB/ups.conf.txt 2>&1
+# redact_sed <file> <sed script>
+redact_sed() {
+    [ -f "$1" ] || return 0
+    if sed "$2" "$1" > "$1.redact" && mv -f "$1.redact" "$1"; then return 0; fi
+    redact_drop "$1"
+}
 
-[ -f $DEBUGROOT/RAM/upsd.users.txt ] && sed -i '/password/c\password=PASS-REMOVED' $DEBUGROOT/RAM/upsd.users.txt 2>&1
-[ -f $DEBUGROOT/USB/upsd.users.txt ] && sed -i '/password/c\password=PASS-REMOVED' $DEBUGROOT/USB/upsd.users.txt 2>&1
+# redact_monitor <file>: MONITOR <system> <powervalue> <username> <password> <type> - user and password by position;
+# a MONITOR line that is commented out may hold an older password and goes as a whole
+redact_monitor() {
+    [ -f "$1" ] || return 0
+    if awk '/^[[:space:]]*MONITOR[[:space:]]/ {
+                if (NF >= 6) print $1, $2, $3, "USER-REMOVED", "PASS-REMOVED", $NF; else print "MONITOR LINE-REMOVED"
+                next
+            }
+            /^[[:space:]]*#+[[:space:]]*MONITOR[[:space:]]/ { print "# MONITOR LINE-REMOVED"; next }
+            { print }' "$1" > "$1.redact" && mv -f "$1.redact" "$1"; then return 0; fi
+    redact_drop "$1"
+}
 
-[ -f $DEBUGROOT/RAM/upsd.users.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/RAM/upsd.users.txt 2>&1
-[ -f $DEBUGROOT/RAM/upsd.users.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/RAM/upsd.users.txt 2>&1
-[ -f $DEBUGROOT/USB/upsd.users.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/USB/upsd.users.txt 2>&1
-[ -f $DEBUGROOT/USB/upsd.users.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/USB/upsd.users.txt 2>&1
+# redact_keys <file>: "key = value" settings whose key says it holds a credential (SNMPv3 authPassword, privPassword
+# and secName, login, username, password, ...), also when commented out
+redact_keys() {
+    [ -f "$1" ] || return 0
+    if awk '{ k = $0; sub(/^[[:space:]#]*/, "", k)
+              if (match(k, /^[A-Za-z0-9_.-]+[[:space:]]*=/)) {
+                  key = substr(k, 1, RLENGTH - 1); sub(/[[:space:]]+$/, "", key)
+                  if (tolower(key) ~ /passw|passphrase|secret|login|secname|username|token/) { print key " = REMOVED"; next }
+              }
+              print }' "$1" > "$1.redact" && mv -f "$1.redact" "$1"; then return 0; fi
+    redact_drop "$1"
+}
 
-[ -f $DEBUGROOT/RAM/upsmon.conf.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/RAM/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/RAM/upsmon.conf.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/RAM/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/upsmon.conf.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/USB/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/upsmon.conf.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/USB/upsmon.conf.txt 2>&1
+# redact_literal <file> <text> <replacement>: every occurrence of the text itself, nothing is a pattern
+redact_literal() {
+    [ -f "$1" ] || return 0
+    [ -n "$2" ] || return 0
+    if NEEDLE="$2" REPL="$3" awk 'BEGIN { n = ENVIRON["NEEDLE"]; r = ENVIRON["REPL"]; l = length(n) }
+            { out = ""; s = $0; while ((i = index(s, n)) > 0) { out = out substr(s, 1, i - 1) r; s = substr(s, i + l) } print out s }' "$1" > "$1.redact" \
+        && mv -f "$1.redact" "$1" && ! grep -qF -- "$2" "$1"; then return 0; fi
+    redact_drop "$1"
+}
 
-[ -f $DEBUGROOT/RAM/upsmon.conf.txt ] && sed -i "s/${MONPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/RAM/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/RAM/upsmon.conf.txt ] && sed -i "s/${SLAVEPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/RAM/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/upsmon.conf.txt ] && sed -i "s/${MONPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/USB/upsmon.conf.txt 2>&1
-[ -f $DEBUGROOT/USB/upsmon.conf.txt ] && sed -i "s/${SLAVEPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/USB/upsmon.conf.txt 2>&1
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/MONUSER=/c\MONUSER="USER-REMOVED"'
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/SLAVEUSER=/c\SLAVEUSER="USER-REMOVED"'
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/MONPASS=/c\MONPASS="PASS-REMOVED"'
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/SLAVEPASS=/c\SLAVEPASS="PASS-REMOVED"'
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/COMMUNITY=/c\COMMUNITY="COMMUNITY-REMOVED"'
+redact_sed $DEBUGROOT/PLUGIN/nut-dw.cfg.txt '/^SERIAL=".\+"/c\SERIAL="REMOVED"'
+
+redact_sed $DEBUGROOT/RAM/ups.conf.txt '/community/c\community = COMMUNITY-REMOVED'
+redact_sed $DEBUGROOT/USB/ups.conf.txt '/community/c\community = COMMUNITY-REMOVED'
+redact_sed $DEBUGROOT/RAM/ups.conf.txt '/serial/c\serial = "REMOVED"'
+redact_sed $DEBUGROOT/USB/ups.conf.txt '/serial/c\serial = "REMOVED"'
+redact_keys $DEBUGROOT/RAM/ups.conf.txt
+redact_keys $DEBUGROOT/USB/ups.conf.txt
+# the certificate database password of upsd.conf / upsmon.conf (CERTIDENT <name> <password>)
+for f in $DEBUGROOT/RAM/upsd.conf.txt $DEBUGROOT/USB/upsd.conf.txt $DEBUGROOT/RAM/upsmon.conf.txt $DEBUGROOT/USB/upsmon.conf.txt; do
+    redact_sed "$f" '/^[[:space:]#]*CERTIDENT[[:space:]]/c\CERTIDENT REMOVED'
+done
+
+redact_sed $DEBUGROOT/RAM/upsd.users.txt '/password/c\password=PASS-REMOVED'
+redact_sed $DEBUGROOT/USB/upsd.users.txt '/password/c\password=PASS-REMOVED'
+
+for f in $DEBUGROOT/RAM/upsd.users.txt $DEBUGROOT/USB/upsd.users.txt $DEBUGROOT/RAM/upsmon.conf.txt $DEBUGROOT/USB/upsmon.conf.txt; do
+    case "$f" in *upsmon.conf.txt) redact_monitor "$f" ;; esac
+    redact_literal "$f" "$MONPASSDEC" "PASS-REMOVED"
+    redact_literal "$f" "$SLAVEPASSDEC" "PASS-REMOVED"
+    redact_literal "$f" "$MONUSER" "USER-REMOVED"
+    redact_literal "$f" "$SLAVEUSER" "USER-REMOVED"
+done
 
 # include UPS information in package, if NUT services are running
 if pgrep -x upsmon >/dev/null 2>&1; then
     [ -x /usr/bin/upsc ] && /usr/bin/upsc "$NAME"@"$IPADDR" > $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
     [ -x /usr/bin/upscmd ] && /usr/bin/upscmd -l "$NAME"@"$IPADDR" > $DEBUGROOT/PLUGIN/"$NAME".cmd.txt 2>&1
-    [ -f $DEBUGROOT/PLUGIN/"$NAME".dev.txt ] && sed -i '/device.serial/c\device.serial: REMOVED' $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
-    [ -f $DEBUGROOT/PLUGIN/"$NAME".dev.txt ] && sed -i '/device.macaddr/c\device.macaddr: REMOVED' $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
-    [ -f $DEBUGROOT/PLUGIN/"$NAME".dev.txt ] && sed -i '/ups.serial/c\ups.serial: REMOVED' $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
-    [ -f $DEBUGROOT/PLUGIN/"$NAME".dev.txt ] && sed -i '/ups.macaddr/c\ups.macaddr: REMOVED' $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
+    redact_sed $DEBUGROOT/PLUGIN/"$NAME".dev.txt '/device.serial/c\device.serial: REMOVED'
+    redact_sed $DEBUGROOT/PLUGIN/"$NAME".dev.txt '/device.macaddr/c\device.macaddr: REMOVED'
+    redact_sed $DEBUGROOT/PLUGIN/"$NAME".dev.txt '/ups.serial/c\ups.serial: REMOVED'
+    redact_sed $DEBUGROOT/PLUGIN/"$NAME".dev.txt '/ups.macaddr/c\ups.macaddr: REMOVED'
 else
     touch $DEBUGROOT/PLUGIN/upsmon-not-running 2>&1
 fi
@@ -114,15 +167,12 @@ fi
 [ -f /var/log/nut.log ] && cp -f /var/log/nut.log $DEBUGROOT/PLUGIN/nut-syslog-file.txt 2>&1
 [ -f /var/log/nut-spam ] && cp -f /var/log/nut-spam $DEBUGROOT/PLUGIN/nut-syslog-spam.txt 2>&1
 
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-file.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-file.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-file.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-file.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-file.txt ] && sed -i "s/${MONPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-file.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-file.txt ] && sed -i "s/${SLAVEPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-file.txt 2>&1
-
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-spam.txt ] && sed -i "s/${MONUSER}/USER-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-spam.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-spam.txt ] && sed -i "s/${SLAVEUSER}/USER-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-spam.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-spam.txt ] && sed -i "s/${MONPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-spam.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-syslog-spam.txt ] && sed -i "s/${SLAVEPASSDEC}/PASS-REMOVED/g" $DEBUGROOT/PLUGIN/nut-syslog-spam.txt 2>&1
+for f in $DEBUGROOT/PLUGIN/nut-syslog-file.txt $DEBUGROOT/PLUGIN/nut-syslog-spam.txt; do
+    redact_literal "$f" "$MONPASSDEC" "PASS-REMOVED"
+    redact_literal "$f" "$SLAVEPASSDEC" "PASS-REMOVED"
+    redact_literal "$f" "$MONUSER" "USER-REMOVED"
+    redact_literal "$f" "$SLAVEUSER" "USER-REMOVED"
+done
 
 # check if APC daemon is also running which could cause problems with NUT
 if pgrep -x apcupsd >/dev/null 2>&1; then
@@ -131,7 +181,7 @@ fi
 
 # scan for UPS devices and include the results in the package
 [ -x /usr/bin/nut-scanner ] && /usr/bin/nut-scanner -N > $DEBUGROOT/PLUGIN/nut-scanner.txt 2>&1
-[ -f $DEBUGROOT/PLUGIN/nut-scanner.txt ] && sed -i '/serial/c\serial = "REMOVED"' $DEBUGROOT/PLUGIN/nut-scanner.txt 2>&1
+redact_sed $DEBUGROOT/PLUGIN/nut-scanner.txt '/serial/c\serial = "REMOVED"'
 
 # check for username misconfiguration without including them in package
 if [ "$MONUSER" == "$SLAVEUSER" ]; then
