@@ -195,6 +195,24 @@ start_driver() {
     fi
 }
 
+stop_upsd() {
+    if pgrep -x upsd >/dev/null 2>&1; then
+        /usr/sbin/upsd -c stop
+
+        TIMER=0
+        while killall upsd 2>/dev/null; do
+            sleep 1
+            killall upsd
+            TIMER=$((TIMER+1))
+            if [ $TIMER -ge 30 ]; then
+                killall -9 upsd
+                sleep 1
+                break
+            fi
+        done
+    fi
+}
+
 start_upsd() {
     if pgrep -x upsd >/dev/null 2>&1; then
         echo "NUT upsd is running..."
@@ -224,6 +242,7 @@ start() {
     if [ "$MODE" != "slave" ]; then
         start_driver
         sleep 1
+        restart_upsd_off_network
         start_upsd
     fi
     start_upsmon
@@ -247,21 +266,7 @@ stop() {
         done
     fi
 
-    if pgrep -x upsd >/dev/null 2>&1; then
-        /usr/sbin/upsd -c stop
-
-        TIMER=0
-        while killall upsd 2>/dev/null; do
-            sleep 1
-            killall upsd
-            TIMER=$((TIMER+1))
-            if [ $TIMER -ge 30 ]; then
-                killall -9 upsd
-                sleep 1
-                break
-            fi
-        done
-    fi
+    stop_upsd
 
     # on-battery workers and upssched timers must not outlive the services (a stale worker can still set FSD)
     # anchored on the command line start: a bare substring would also kill e.g. an ssh or bash -c that merely mentions the path
@@ -425,6 +430,103 @@ network_guard() {
 }
 # --------------------------------------------------------------------------------------------------------------------
 
+# --- listen addresses by NUT Mode (luuvasara/unraid-nut) ------------------------------------------------------------
+# "Standalone" means no other machine uses this UPS, so upsd listens on this server only: the plugin comments out
+# every LISTEN line of upsd.conf with the marker below and writes its own block (127.0.0.1, and ::1 when this server
+# has an IPv6 loopback; NUT 2.7.4 stops with "no listening interface available" on a ::1 it cannot open).
+# "Netserver" takes the block out and puts the commented lines back as they were. "Slave" runs no upsd: untouched.
+# Runs before network_guard: in Netserver mode the lines put back go through the guard in the same run, and in
+# Standalone mode a line the guard has commented out is taken over with this marker, so the guard cannot put it back.
+STANDALONE_MARK="#NUT-DW-STANDALONE# "
+STANDALONE_HEAD="# NUT-DW-STANDALONE: NUT Mode is Standalone, so the plugin keeps upsd on this server only with the LISTEN lines below."
+IF_INET6=/proc/net/if_inet6
+LISTEN_MANAGED=""
+
+# rewrite upsd.conf ($1) for standalone ($2 = standalone, $3 = 1 for ::1) or back for netserver ($2 = restore)
+listen_lines() {
+    STANDALONE_MARK="$STANDALONE_MARK" STANDALONE_HEAD="$STANDALONE_HEAD" GUARD_MARK="$GUARD_MARK" LISTEN_WAY="$2" LISTEN_V6="$3" awk '
+        BEGIN { m = ENVIRON["STANDALONE_MARK"]; h = ENVIRON["STANDALONE_HEAD"]; g = ENVIRON["GUARD_MARK"]; s = (ENVIRON["LISTEN_WAY"] == "standalone"); blk = 0 }
+        $0 == h { blk = 1; next }
+        blk && ($0 == "LISTEN 127.0.0.1" || $0 == "LISTEN ::1") { next }
+        { blk = 0 }
+        !s && index($0, m) == 1 { print substr($0, length(m) + 1); next }
+        s && index($0, g) == 1 { r = substr($0, length(g) + 1); split(r, f); if (f[1] == "LISTEN") { print m r; next } }
+        s && $1 == "LISTEN" { print m $0; next }
+        { print }
+        END { if (s) { print h; print "LISTEN 127.0.0.1"; if (ENVIRON["LISTEN_V6"] == "1") print "LISTEN ::1" } }' "$1"
+}
+
+manage_listen() {
+    local conf=/etc/nut/upsd.conf way v6=0
+    LISTEN_MANAGED=""
+    [ -f "$conf" ] || return 0
+    case "$MODE" in
+        slave) return 0 ;;
+        standalone)
+            way=standalone
+            # this server's own upsmon reaching upsd through a network address would lose it: shutdown protection first
+            if monitor_needs_network /etc/nut/upsmon.conf; then
+                echo "WARNING: NUT Mode is Standalone, but upsmon.conf monitors this server's UPS through a network address. upsd keeps the LISTEN lines of upsd.conf so this server stays protected; use 127.0.0.1 in the MONITOR line to keep upsd on this server only."
+                way=restore
+            fi ;;
+        *) way=restore ;;
+    esac
+    awk '$1 == "00000000000000000000000000000001" { f = 1 } END { exit !f }' "$IF_INET6" 2>/dev/null && v6=1
+    if ! listen_lines "$conf" "$way" "$v6" > "$conf.tmp"; then
+        rm -f "$conf.tmp"
+        echo "ERROR: upsd.conf could not be rewritten for NUT Mode ${MODE}; it is unchanged."
+        return 0
+    fi
+    if ! cmp -s "$conf.tmp" "$conf"; then
+        # the new file replaces the old one in one rename, with its owner and mode: a failed write never leaves it cut off
+        if ! chown --reference="$conf" "$conf.tmp" || ! chmod --reference="$conf" "$conf.tmp" || ! mv -f "$conf.tmp" "$conf"; then
+            rm -f "$conf.tmp"
+            echo "ERROR: upsd.conf could not be written for NUT Mode ${MODE}; it is unchanged."
+            return 0
+        fi
+        if [ "$way" == "standalone" ]; then
+            echo "NUT Mode is Standalone: upsd listens on this server only; LISTEN lines of your own stay in upsd.conf as comments marked ${STANDALONE_MARK% }."
+        else
+            echo "NUT Mode is ${MODE}: the LISTEN lines of upsd.conf apply again."
+        fi
+    fi
+    rm -f "$conf.tmp"
+    [ "$way" == "standalone" ] && LISTEN_MANAGED=standalone
+    return 0
+}
+
+# the addresses a running upsd listens on that are not loopback, one per line; status 2 when they cannot be read
+upsd_network_listeners() {
+    local out
+    command -v ss >/dev/null 2>&1 || return 2
+    out="$(ss -ltnp 2>/dev/null)" || return 2
+    awk 'index($0, "((\"upsd\",") {
+            a = $4; sub(/:[^:]*$/, "", a); sub(/%.*$/, "", a); gsub(/^\[|\]$/, "", a)
+            if (a !~ /^127\./ && a != "::1" && a !~ /^::ffff:127\./) print a
+        }' <<<"$out"
+}
+
+# NUT reads LISTEN only when upsd starts ("upsd -c reload" keeps the sockets it has), and a running upsd is not
+# restarted by start or Apply. In Standalone mode an upsd still listening on a network address from an earlier
+# upsd.conf is stopped here, so the caller starts it again with the current file.
+UPSD_STOPPED_OFF_NETWORK=""
+restart_upsd_off_network() {
+    local addrs rc
+    UPSD_STOPPED_OFF_NETWORK=""
+    [ "$LISTEN_MANAGED" == "standalone" ] || return 0
+    pgrep -x upsd >/dev/null 2>&1 || return 0
+    addrs="$(upsd_network_listeners)"; rc=$?
+    if [ $rc -ne 0 ]; then
+        echo "WARNING: could not read the addresses upsd listens on (ss); restart NUT to be sure upsd listens on this server only."
+        return 0
+    fi
+    [ -z "$addrs" ] && return 0
+    echo "NUT Mode is Standalone, but upsd still listens on $(tr '\n' ' ' <<<"$addrs")from an earlier configuration: restarting upsd so it listens on this server only..."
+    stop_upsd
+    UPSD_STOPPED_OFF_NETWORK=1
+}
+# --------------------------------------------------------------------------------------------------------------------
+
 write_config() {
     echo "Writing NUT configuration..."
 
@@ -541,6 +643,7 @@ write_config() {
         write_upssched /etc/nut/upssched.conf /etc/nut/upsmon.conf
     fi
 
+    manage_listen
     network_guard
 
     # save conf files to flash drive regardless of mode
@@ -774,7 +877,12 @@ case "$1" in
         if [ "$MODE" != "slave" ]; then
             start_driver
             sleep 1
-            /usr/sbin/upsd -c reload
+            restart_upsd_off_network
+            if [ -n "$UPSD_STOPPED_OFF_NETWORK" ]; then
+                start_upsd
+            else
+                /usr/sbin/upsd -c reload
+            fi
         fi
         /usr/sbin/upsmon -c reload
         ;;

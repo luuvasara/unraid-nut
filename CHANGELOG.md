@@ -2,6 +2,10 @@
 
 Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file.
 
+## 2026.12.12a
+- NUT Mode "Standalone" now keeps NUT on this server only: upsd listens on 127.0.0.1 (and ::1 where the server has IPv6), so other machines on the network can no longer read the UPS status. Before, the shipped upsd.conf had LISTEN 0.0.0.0 and upsd answered status reads from the whole network in Standalone mode too. This also applies to existing installations: on this update, on every start and when the settings are applied. Your own LISTEN lines stay in upsd.conf as comments marked #NUT-DW-STANDALONE# and apply again in "Netserver" mode. An upsd that is still listening on the network from an earlier configuration is restarted when NUT starts or reloads, which this update does (NUT reads LISTEN lines only when upsd starts). One exception keeps the network lines: an upsmon.conf of this server that monitors its own UPS through a network address (the SYSLOG says so; use 127.0.0.1 there).
+- If another machine reads this server's UPS (ex. Home Assistant, a second server in "Slave" mode), set NUT Mode to "Netserver" in Settings, NUT Settings. "Netserver" and "Slave" work as before.
+
 ## 2026.12.11b
 - Shutdown on battery: with the plugin's network guard active and a LAN address in "IP address of the NUT master", the shutdown criteria from the settings (timer, battery level, runtime) were not applied, because the UPS was taken for a different one. They apply again. A timer written with a leading zero (ex. 08) no longer stops the countdown with an error.
 - Debug package: user names and passwords are now removed whatever characters they contain (a password with / . * or [ could stay in the package). Passwords in a hand-written upsmon.conf, SNMPv3 and login settings in ups.conf, the certificate password and the UPS serial number in the settings copy are removed too. A file that cannot be anonymized is left out and named in redaction-failed.txt.
