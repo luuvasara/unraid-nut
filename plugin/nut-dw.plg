@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nut-dw">
 <!ENTITY author    "luuvasara (fork of desertwitch, davidcoulson)">
-<!ENTITY version   "2026.12.13a">
+<!ENTITY version   "2026.12.13b">
 <!ENTITY launch    "Settings/NUTsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-nut/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME "nut-plugin-2026.12.13a-x86_64-1">
-<!ENTITY plgMD5 "ac0e3025e0bc776e7ad3531488fc5779">
+<!ENTITY plgNAME "nut-plugin-2026.12.13b-x86_64-1">
+<!ENTITY plgMD5 "f86b690eb86164154405415ae229bab3">
 <!ENTITY nutNEW    "nut-2.8.5.1711_g1c4ab78c6-x86_64-3_andrebrait">
 <!ENTITY nutNEWMD5 "ba6cb364ff039390c41da0a581069dc8">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
@@ -22,7 +22,7 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-nut/issues">
 
 <CHANGES>
-###2026.12.13a
+###2026.12.13b
 - New setting "Allow Docker Containers to Read the UPS" (Settings, NUT Settings, default No). With Yes, an app in a Docker container on the Bridge network (ex. Nutify as a NUT network client) can read this UPS while this server's NUT keeps the UPS and the shutdown, so the app needs no USB access and no privileged container.
 - With Yes, upsd also listens on the Docker bridge address (docker0, ex. 172.17.0.1), and the setting adds no LAN address: a firewall rule drops port 3493 on the bridge address for anything that does not come from the Docker bridge. Docker starts after NUT, so upsd starts listening there when Docker has started with the array (upsd restarts once); after starting Docker by hand, press "Restart Nut". If the bridge address is gone when upsd starts, upsd starts without it, so this server stays protected.
 - With Yes, a read-only account "container" is added to upsd.users (no commands, no settings, no shutdown) with a password made on the server; the settings page shows the server address, port, UPS name, user and password to enter in the app. No removes the account, the address and the firewall rule.

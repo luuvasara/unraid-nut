@@ -223,6 +223,13 @@ rc restart; info "restart rc=$?: $(grep -iE 'WARNING|bridge|guard|password' $T/r
 ok 'grep -qx "LISTEN 0.0.0.0" /etc/nut/upsd.conf && ! grep -qx "LISTEN 172.17.0.1" /etc/nut/upsd.conf' "the guard puts 0.0.0.0 back and no bridge line is added next to it"
 ok '! grep -q "starting it without" $T/rc.out && reach_wait ctr 172.17.0.1' "upsd starts normally and the container reads the UPS through 0.0.0.0"
 ok '[ "$(rule)" = 1 ]' "the firewall rule stays"
+
+echo "---- F5. Netserver, LISTEN 0.0.0.0 with an inline comment instead of a port (CodeRabbit 2026-12-13)"
+for f in /etc/nut/upsd.conf $BOOT/ups/upsd.conf; do sed -i 's/^LISTEN 0.0.0.0$/LISTEN 0.0.0.0 # clients/' "$f"; done
+rc restart; info "restart rc=$?"
+ok 'grep -qx "LISTEN 0.0.0.0 # clients" /etc/nut/upsd.conf && ! grep -qx "LISTEN 172.17.0.1" /etc/nut/upsd.conf' "the commented 0.0.0.0 line covers the bridge: no bridge line"
+ok '! grep -q "starting it without" $T/rc.out && socks | grep -q "0.0.0.0:3493" && reach_wait ctr 172.17.0.1' "upsd starts normally on 0.0.0.0:3493 and the container reads the UPS"
+ok '[ "$(rule)" = 1 ]' "the firewall rule stays"
 cfg MODE standalone; cfg CONTAINERS disable; rc reload
 
 echo "---- F3. setting switched off with write_config alone (upsd not restarted), then reload (CodeRabbit 2026-12-13)"
@@ -231,6 +238,10 @@ ok 'socks | grep -q "172.17.0.1:3493" && [ "$(rule)" = 1 ]' "control: upsd liste
 cfg CONTAINERS disable; rc write_config; info "write_config: $(grep -iE 'bridge|firewall' $T/rc.out | tr '\n' ' ')"
 ok 'socks | grep -q "172.17.0.1:3493" && [ "$(rule)" = 1 ] && [ -e /var/run/nut-dw-containers ]' "write_config alone: upsd still listens on the bridge, so its rule and state file stay"
 ok '! tcp lan 172.17.0.1 3493' "the routed LAN machine still cannot connect"
+printf '#!/bin/sh\nexit 1\n' > $T/bin/ss; chmod 755 $T/bin/ss
+rc write_config
+ok '[ "$(rule)" = 1 ] && [ -e /var/run/nut-dw-containers ]' "write_config while the sockets cannot be read (ss fails): rule and state file stay"
+rm -f $T/bin/ss
 rc reload
 ok '! socks | grep -q 172.17 && [ "$(rule)" = 0 ] && [ ! -e /var/run/nut-dw-containers ]' "reload: upsd left the bridge, then the rule and the state file went"
 

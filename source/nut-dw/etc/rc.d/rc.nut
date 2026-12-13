@@ -464,7 +464,8 @@ listen_lines() {
         BEGIN { m = ENVIRON["STANDALONE_MARK"]; h = ENVIRON["STANDALONE_HEAD"]; g = ENVIRON["GUARD_MARK"]; s = (ENVIRON["LISTEN_WAY"] == "standalone"); blk = 0
                 ch = ENVIRON["CONTAINER_HEAD"]; ca = ENVIRON["CONTAINER_ADDR"]; cblk = 0; covered = 0 }
         # a LISTEN line that already serves containers: 0.0.0.0 or the bridge address, on the default port 3493
-        function cov(a, p) { return (a == "0.0.0.0" || a == ca) && (p == "" || p == "3493") }
+        # (no port, or an inline comment where the port would be, means 3493)
+        function cov(a, p) { return (a == "0.0.0.0" || a == ca) && (p == "" || p == "3493" || p ~ /^#/) }
         $0 == h { blk = 1; cblk = 0; next }
         $0 == ch { cblk = 1; blk = 0; next }
         blk && ($0 == "LISTEN 127.0.0.1" || $0 == "LISTEN ::1") { next }
@@ -562,7 +563,7 @@ restart_upsd_off_network() {
         why="Docker containers may read the UPS, but upsd does not listen on the Docker bridge (${CONTAINER_ACTIVE}) yet"
     fi
     if [ -z "$why" ] && [ -n "$CONTAINER_PREVIOUS" ] && [ "$CONTAINER_PREVIOUS" != "$CONTAINER_ACTIVE" ] && grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$on3493" \
-       && ! awk -v a="$CONTAINER_PREVIOUS" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493") { f = 1 } END { exit !f }' /etc/nut/upsd.conf 2>/dev/null; then
+       && ! awk -v a="$CONTAINER_PREVIOUS" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493" || $3 ~ /^#/) { f = 1 } END { exit !f }' /etc/nut/upsd.conf 2>/dev/null; then
         why="upsd still listens on the Docker bridge (${CONTAINER_PREVIOUS}), which upsd.conf no longer lists"
     fi
     [ -z "$why" ] && return 0
@@ -630,7 +631,11 @@ container_firewall() {
 # true while the running upsd still listens on the bridge address of the last run (CONTAINER_PREVIOUS): its firewall
 # rule and the state file stay until upsd has restarted without it (a write_config alone does not restart upsd)
 container_previous_live() {
-    [ -n "$CONTAINER_PREVIOUS" ] && pgrep -x upsd >/dev/null 2>&1 && upsd_network_listeners 3493 | grep -qxF -- "$CONTAINER_PREVIOUS"
+    local out
+    [ -n "$CONTAINER_PREVIOUS" ] && pgrep -x upsd >/dev/null 2>&1 || return 1
+    # sockets that cannot be read (ss missing or failing) count as still listening: the rule stays
+    out="$(upsd_network_listeners 3493)" || return 0
+    grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$out"
 }
 
 # firewall rule off, unless the running upsd still listens on the previous bridge address
@@ -730,7 +735,7 @@ container_finish() {
     if container_wanted; then container_user /etc/nut/upsd.users on; else container_user /etc/nut/upsd.users off; fi
     CONTAINER_ACTIVE=""
     if [ -n "$CONTAINER_TARGET" ] && \
-       awk -v a="$CONTAINER_TARGET" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493") { f = 1 } END { exit !f }' "$conf" 2>/dev/null; then
+       awk -v a="$CONTAINER_TARGET" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493" || $3 ~ /^#/) { f = 1 } END { exit !f }' "$conf" 2>/dev/null; then
         CONTAINER_ACTIVE="$CONTAINER_TARGET"
     elif [ -n "$CONTAINER_TARGET" ]; then
         echo "Docker containers may read the UPS, but upsd stays off ${CONTAINER_TARGET} while the network guard is on."
