@@ -2,6 +2,11 @@
 
 Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file.
 
+## 2026.12.12b
+- New setting "Allow Docker Containers to Read the UPS" (Settings, NUT Settings, default No). With Yes, an app in a Docker container on the Bridge network (ex. Nutify as a NUT network client) can read this UPS while this server's NUT keeps the UPS and the shutdown, so the app needs no USB access and no privileged container.
+- With Yes, upsd also listens on the Docker bridge address (docker0, ex. 172.17.0.1), and the setting adds no LAN address: a firewall rule drops port 3493 on the bridge address for anything that does not come from the Docker bridge. Docker starts after NUT, so upsd starts listening there when Docker has started with the array (upsd restarts once); after starting Docker by hand, press "Restart Nut". If the bridge address is gone when upsd starts, upsd starts without it, so this server stays protected.
+- With Yes, a read-only account "container" is added to upsd.users (no commands, no settings, no shutdown) with a password made on the server; the settings page shows the server address, port, UPS name, user and password to enter in the app. No removes the account, the address and the firewall rule.
+
 ## 2026.12.12a
 - NUT Mode "Standalone" now keeps NUT on this server only: upsd listens on 127.0.0.1 (and ::1 where the server has IPv6), so other machines on the network can no longer read the UPS status. Before, the shipped upsd.conf had LISTEN 0.0.0.0 and upsd answered status reads from the whole network in Standalone mode too. This also applies to existing installations: on this update, on every start and when the settings are applied. Your own LISTEN lines stay in upsd.conf as comments marked #NUT-DW-STANDALONE# and apply again in "Netserver" mode. An upsd that is still listening on the network from an earlier configuration is restarted when NUT starts or reloads, which this update does (NUT reads LISTEN lines only when upsd starts). One exception keeps the network lines: an upsmon.conf of this server that monitors its own UPS through a network address (the SYSLOG says so; use 127.0.0.1 there).
 - If another machine reads this server's UPS (ex. Home Assistant, a second server in "Slave" mode), set NUT Mode to "Netserver" in Settings, NUT Settings. "Netserver" and "Slave" work as before.

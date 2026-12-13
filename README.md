@@ -21,6 +21,10 @@ and keeps its settings.
   server only: the server keeps monitoring its UPS, and nobody on the network can log in with a published password and
   shut it down. A notification and a notice on NUT Settings name the accounts. Setting new passwords lifts it.
 - **Random passwords** for the monitor and slave accounts on a fresh install and on Reset Config.
+- **Docker containers can read the UPS** (opt-in, "Allow Docker Containers to Read the UPS"): upsd also listens on the
+  Docker bridge address, kept off the LAN by a firewall rule, with a read-only account. A statistics app such as Nutify
+  then runs as a NUT network client, without USB access or a privileged container, while this server's NUT keeps the
+  UPS and the shutdown.
 - The settings page no longer downloads a message from the original repository.
 - An About tab with the version and the latest changes; an install or update shows what changed.
 

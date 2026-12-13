@@ -215,6 +215,61 @@ if (file_exists('/usr/local/emhttp/plugins/nut-dw/misc/start-failed')) {
             <p>In <strong><em>manual configuration</em></strong> mode, this setting controls which services of the NUT ecosystem are started alongside your configuration.</p>
         </blockquote>
 
+        <div id="CONTAINERSETT">
+        <dl>
+            <dt><label for="CONTAINERS">Allow Docker Containers to Read the UPS:</label></dt>
+            <dd>
+                <select class="nut-run" id="CONTAINERS" name="CONTAINERS" size="1">
+                    <?=mk_option($nut_containers, 'disable', 'No');?>
+                    <?=mk_option($nut_containers, 'enable', 'Yes');?>
+                </select>
+            </dd>
+        </dl>
+
+        <blockquote class="inline_help">
+            <p>Set to <strong><em>Yes</em></strong> so that apps in Docker containers can read this UPS over the NUT network protocol, while this server's NUT keeps the UPS connection and the shutdown. Why: a statistics app then needs no USB access and no privileged container, and two programs never fight over one UPS. Example: Nutify set up as a NUT network client.</p>
+            <p>With <strong><em>Yes</em></strong>, upsd also listens on the Docker bridge address of this server (docker0, for example <strong><em>172.17.0.1</em></strong>), and this setting adds no LAN address: a firewall rule drops port 3493 on the bridge address for anything that does not come from the Docker bridge. (In <strong><em>Netserver</em></strong> mode upsd listens on the LISTEN lines of upsd.conf as before; when one of them is 0.0.0.0, it already covers the bridge and no line is added.) The container must use the <strong><em>Bridge</em></strong> network. Docker starts with the array, after NUT, so upsd starts listening on the bridge when Docker has started with the array (upsd restarts once, for a few seconds). If Docker is started later by hand (Settings, Docker) while NUT runs, press <strong><em>Restart Nut</em></strong> at the bottom of this section once.</p>
+            <p>A read-only account <strong><em>container</em></strong> is added to <strong><em>upsd.users</em></strong>, with a password made on this server and shown below: it can read UPS values, but cannot run UPS commands, change settings or shut anything down. Switching this setting off removes the account and the bridge address; switching it on again makes a new password. Like the other settings here, it can be changed while NUT is stopped (Start Network UPS Tools Service: No, Apply, change it, Yes, Apply).</p>
+            <p>Not available in <strong><em>Slave</em></strong> mode or with <strong><em>Enable Manual Configuration</em></strong> set to <strong><em>Yes</em></strong> (there, LISTEN lines and accounts are yours to write).</p>
+        </blockquote>
+
+        <?if ($nut_containers == "enable" && $nut_mode != "slave" && $nut_manual != "enable"):
+            $nut_ct_addr = trim((string)@file_get_contents('/var/run/nut-dw-containers'));
+            $nut_ct_pass = '';
+            $nut_ct_users = @file('/etc/nut/upsd.users', FILE_IGNORE_NEW_LINES) ?: [];
+            // plugin-prefixed names: Unraid 7.4 evaluates this page inside its tab loop, where $i is the layout's counter
+            foreach ($nut_ct_users as $nut_ct_i => $nut_ct_line) {
+                if (strpos($nut_ct_line, '# NUT-DW-CONTAINERS: ') === 0 && ($nut_ct_users[$nut_ct_i+1] ?? '') === '[container]' && preg_match('/^password = "([A-Za-z0-9]+)"$/', $nut_ct_users[$nut_ct_i+2] ?? '', $nut_ct_m)) { $nut_ct_pass = $nut_ct_m[1]; }
+            }
+        ?>
+        <dl>
+            <dt>Container Connection:</dt>
+            <dd>
+                <?if ($nut_ct_addr !== ''):?>
+                Server <strong><?=htmlspecialchars($nut_ct_addr)?></strong>, port <strong>3493</strong>, UPS name <strong><?=$nut_name?></strong>, username <strong>container</strong>
+                <?else:?>
+                <em>Not listening on the Docker bridge yet: Docker is not running, Docker was started by hand after NUT (press Restart Nut), NUT has not started since this setting was switched on, or the network guard keeps upsd on this server. Source: /var/run/nut-dw-containers.</em>
+                <?endif;?>
+            </dd>
+        </dl>
+        <dl>
+            <dt><label for="CONTAINERPASS">Container Password:</label></dt>
+            <dd>
+                <?if ($nut_ct_pass !== ''):?>
+                <input id="CONTAINERPASS" type="text" class="narrow" value="<?=htmlspecialchars($nut_ct_pass)?>" readonly onclick="this.select()" aria-describedby="containerpass-note">
+                <span id="containerpass-note"><em>for the container app only; source: upsd.users</em></span>
+                <?else:?>
+                <em>None yet: the account is made when NUT starts with this setting on.</em>
+                <?endif;?>
+            </dd>
+        </dl>
+
+        <blockquote class="inline_help">
+            <p>What to enter in the container app. Example for Nutify (setup wizard, Single Monitor, Network Client): Remote Server <strong><em><?=htmlspecialchars($nut_ct_addr !== '' ? $nut_ct_addr : '172.17.0.1')?></em></strong>, Remote Port <strong><em>3493</em></strong>, UPS name <strong><em><?=$nut_name?></em></strong>, Username <strong><em>container</em></strong>, Password as shown. The address is read from docker0 each time Docker starts, so it follows a changed Docker subnet.</p>
+        </blockquote>
+        <?endif;?>
+        </div>
+
         <?if ($nut_running && $nut_mode == "netserver"):?>
         <dl>
             <dt>
@@ -1363,6 +1418,7 @@ function checkNUTsettings() {
     }
 
     $('#TESTCONN').toggle($('#MODE').val() === 'slave');
+    $('#CONTAINERSETT').toggle($('#MANUAL').val() !== 'enable' && $('#MODE').val() !== 'slave');
 }
 
 function checkNUTSTATsettings(toggleChanged = true) {

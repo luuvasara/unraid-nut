@@ -42,6 +42,7 @@ $nut_deblevel           = trim(isset($nut_cfg['DEBLEVEL'])            ? htmlspec
 $nut_deblevel_mon       = trim(isset($nut_cfg['DEBLEVELMON'])         ? htmlspecialchars($nut_cfg['DEBLEVELMON'])           : 'default');
 $nut_ip                 = trim(isset($nut_cfg['IPADDR'])              ? htmlspecialchars($nut_cfg['IPADDR'])                : '127.0.0.1');
 $nut_mode               = trim(isset($nut_cfg['MODE'])                ? htmlspecialchars($nut_cfg['MODE'])                  : 'standalone');
+$nut_containers         = trim(isset($nut_cfg['CONTAINERS'])          ? htmlspecialchars($nut_cfg['CONTAINERS'])            : 'disable');
 $nut_shutdown           = trim(isset($nut_cfg['SHUTDOWN'])            ? htmlspecialchars($nut_cfg['SHUTDOWN'])              : 'sec_timer');
 $nut_battery            = trim(isset($nut_cfg['BATTERYLEVEL'])        ? htmlspecialchars($nut_cfg['BATTERYLEVEL'])          : 20);
 $nut_rtvalue            = trim(isset($nut_cfg['RTVALUE'])             ? htmlspecialchars($nut_cfg['RTVALUE'])               : 240);

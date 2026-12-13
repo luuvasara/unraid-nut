@@ -33,7 +33,7 @@ DOCROOT="/usr/local/emhttp/plugins/nut-dw"
 # serialize service and config changes; shutdown paths (rc.6) stay lock-free.
 # -o keeps the lock fd out of the daemons this script starts.
 case "$1" in
-    start|start_upsmon|stop|reload|restart|write_config)
+    start|start_upsmon|stop|reload|restart|write_config|container_listen)
         if [ -z "$RCNUT_LOCKED" ]; then
             RCNUT_LOCKED=1 exec flock -o -w 180 /var/run/rc.nut.lock "$0" "$@"
         fi
@@ -216,8 +216,20 @@ stop_upsd() {
 start_upsd() {
     if pgrep -x upsd >/dev/null 2>&1; then
         echo "NUT upsd is running..."
-    else
-        /usr/sbin/upsd -u root || error_at_start
+    elif ! /usr/sbin/upsd -u root; then
+        # NUT 2.8 does not start at all when one LISTEN address is missing (measured: "Fatal error: some listening
+        # interfaces were not available"). If the Docker bridge went away between writing upsd.conf and here, start
+        # without it: this server's protection comes first, containers follow at the next docker_started event.
+        if [ -n "$CONTAINER_ACTIVE" ] && grep -qxF "$CONTAINER_HEAD" /etc/nut/upsd.conf 2>/dev/null; then
+            echo "WARNING: upsd did not start with the Docker bridge address ${CONTAINER_ACTIVE}; starting it without (containers cannot read the UPS until Docker starts again)."
+            CONTAINER_SKIP=1
+            manage_listen
+            network_guard
+            container_finish
+            /usr/sbin/upsd -u root || error_at_start
+        else
+            error_at_start
+        fi
     fi
 }
 
@@ -442,18 +454,27 @@ STANDALONE_HEAD="# NUT-DW-STANDALONE: NUT Mode is Standalone, so the plugin keep
 IF_INET6=/proc/net/if_inet6
 LISTEN_MANAGED=""
 
-# rewrite upsd.conf ($1) for standalone ($2 = standalone, $3 = 1 for ::1) or back for netserver ($2 = restore)
+# rewrite upsd.conf ($1) for standalone ($2 = standalone, $3 = 1 for ::1) or back for netserver ($2 = restore);
+# $4 = the Docker bridge address to add for containers (empty: none). The container block is always taken out and
+# written again at the end, so it never piles up; in Netserver mode it is left out when an active LISTEN line already
+# covers that address (0.0.0.0 or the address itself: a second socket on the same port would only fail to open).
 listen_lines() {
-    STANDALONE_MARK="$STANDALONE_MARK" STANDALONE_HEAD="$STANDALONE_HEAD" GUARD_MARK="$GUARD_MARK" LISTEN_WAY="$2" LISTEN_V6="$3" awk '
-        BEGIN { m = ENVIRON["STANDALONE_MARK"]; h = ENVIRON["STANDALONE_HEAD"]; g = ENVIRON["GUARD_MARK"]; s = (ENVIRON["LISTEN_WAY"] == "standalone"); blk = 0 }
-        $0 == h { blk = 1; next }
+    STANDALONE_MARK="$STANDALONE_MARK" STANDALONE_HEAD="$STANDALONE_HEAD" GUARD_MARK="$GUARD_MARK" LISTEN_WAY="$2" LISTEN_V6="$3" \
+    CONTAINER_HEAD="$CONTAINER_HEAD" CONTAINER_ADDR="$4" awk '
+        BEGIN { m = ENVIRON["STANDALONE_MARK"]; h = ENVIRON["STANDALONE_HEAD"]; g = ENVIRON["GUARD_MARK"]; s = (ENVIRON["LISTEN_WAY"] == "standalone"); blk = 0
+                ch = ENVIRON["CONTAINER_HEAD"]; ca = ENVIRON["CONTAINER_ADDR"]; cblk = 0; covered = 0 }
+        $0 == h { blk = 1; cblk = 0; next }
+        $0 == ch { cblk = 1; blk = 0; next }
         blk && ($0 == "LISTEN 127.0.0.1" || $0 == "LISTEN ::1") { next }
-        { blk = 0 }
-        !s && index($0, m) == 1 { print substr($0, length(m) + 1); next }
+        cblk && ($1 == "LISTEN" || (index($0, g) == 1 && substr($0, length(g) + 1) ~ /^LISTEN[[:space:]]/)) { next }
+        { blk = 0; cblk = 0 }
+        !s && index($0, m) == 1 { r = substr($0, length(m) + 1); split(r, f); if (f[2] == "0.0.0.0" || f[2] == ca) covered = 1; print r; next }
         s && index($0, g) == 1 { r = substr($0, length(g) + 1); split(r, f); if (f[1] == "LISTEN") { print m r; next } }
         s && $1 == "LISTEN" { print m $0; next }
+        !s && $1 == "LISTEN" && ($2 == "0.0.0.0" || $2 == ca) { covered = 1 }
         { print }
-        END { if (s) { print h; print "LISTEN 127.0.0.1"; if (ENVIRON["LISTEN_V6"] == "1") print "LISTEN ::1" } }' "$1"
+        END { if (s) { print h; print "LISTEN 127.0.0.1"; if (ENVIRON["LISTEN_V6"] == "1") print "LISTEN ::1" }
+              if (ca != "" && (s || !covered)) { print ch; print "LISTEN " ca } }' "$1"
 }
 
 manage_listen() {
@@ -461,7 +482,7 @@ manage_listen() {
     LISTEN_MANAGED=""
     [ -f "$conf" ] || return 0
     case "$MODE" in
-        slave) return 0 ;;
+        slave) container_firewall off; return 0 ;;
         standalone)
             way=standalone
             # this server's own upsmon reaching upsd through a network address would lose it: shutdown protection first
@@ -472,7 +493,8 @@ manage_listen() {
         *) way=restore ;;
     esac
     awk '$1 == "00000000000000000000000000000001" { f = 1 } END { exit !f }' "$IF_INET6" 2>/dev/null && v6=1
-    if ! listen_lines "$conf" "$way" "$v6" > "$conf.tmp"; then
+    container_target
+    if ! listen_lines "$conf" "$way" "$v6" "$CONTAINER_TARGET" > "$conf.tmp"; then
         rm -f "$conf.tmp"
         echo "ERROR: upsd.conf could not be rewritten for NUT Mode ${MODE}; it is unchanged."
         return 0
@@ -507,23 +529,183 @@ upsd_network_listeners() {
 }
 
 # NUT reads LISTEN only when upsd starts ("upsd -c reload" keeps the sockets it has), and a running upsd is not
-# restarted by start or Apply. In Standalone mode an upsd still listening on a network address from an earlier
-# upsd.conf is stopped here, so the caller starts it again with the current file.
+# restarted by start or Apply. upsd is stopped here, so the caller starts it again with the current file, when
+# - NUT Mode is Standalone and upsd still listens on a network address from an earlier upsd.conf (the container
+#   address in use, CONTAINER_ACTIVE, is the one network address that is allowed), or
+# - container access is on and upsd does not listen on the container address yet (Docker started after upsd), or
+# - container access is off (or the address changed) and upsd still listens on the old container address.
 UPSD_STOPPED_OFF_NETWORK=""
 restart_upsd_off_network() {
-    local addrs rc
+    local addrs rc extra="" why=""
     UPSD_STOPPED_OFF_NETWORK=""
-    [ "$LISTEN_MANAGED" == "standalone" ] || return 0
+    [ "$MODE" == "slave" ] && return 0
+    [ "$LISTEN_MANAGED" == "standalone" ] || [ -n "$CONTAINER_ACTIVE" ] || [ -n "$CONTAINER_PREVIOUS" ] || return 0
     pgrep -x upsd >/dev/null 2>&1 || return 0
     addrs="$(upsd_network_listeners)"; rc=$?
     if [ $rc -ne 0 ]; then
-        echo "WARNING: could not read the addresses upsd listens on (ss); restart NUT to be sure upsd listens on this server only."
+        echo "WARNING: could not read the addresses upsd listens on (ss); restart NUT to be sure upsd listens on the addresses of upsd.conf."
         return 0
     fi
-    [ -z "$addrs" ] && return 0
-    echo "NUT Mode is Standalone, but upsd still listens on $(tr '\n' ' ' <<<"$addrs")from an earlier configuration: restarting upsd so it listens on this server only..."
+    if [ "$LISTEN_MANAGED" == "standalone" ]; then
+        extra="$(grep -vxF -- "${CONTAINER_ACTIVE:-#none#}" <<<"$addrs" | sed '/^$/d')"
+        [ -n "$extra" ] && why="NUT Mode is Standalone, but upsd still listens on $(tr '\n' ' ' <<<"$extra")from an earlier configuration"
+    fi
+    if [ -z "$why" ] && [ -n "$CONTAINER_ACTIVE" ] && ! grep -qxF -e "$CONTAINER_ACTIVE" -e 0.0.0.0 <<<"$addrs"; then
+        why="Docker containers may read the UPS, but upsd does not listen on the Docker bridge (${CONTAINER_ACTIVE}) yet"
+    fi
+    if [ -z "$why" ] && [ -n "$CONTAINER_PREVIOUS" ] && [ "$CONTAINER_PREVIOUS" != "$CONTAINER_ACTIVE" ] && grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$addrs" \
+       && ! awk -v a="$CONTAINER_PREVIOUS" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") { f = 1 } END { exit !f }' /etc/nut/upsd.conf 2>/dev/null; then
+        why="upsd still listens on the Docker bridge (${CONTAINER_PREVIOUS}), which upsd.conf no longer lists"
+    fi
+    [ -z "$why" ] && return 0
+    echo "${why}: restarting upsd so it listens on the addresses of upsd.conf..."
     stop_upsd
     UPSD_STOPPED_OFF_NETWORK=1
+}
+# --------------------------------------------------------------------------------------------------------------------
+
+# --- container access (luuvasara/unraid-nut) --------------------------------------------------------------------------
+# Opt-in (CONTAINERS="enable", Standalone or Netserver mode, not in manual configuration): Docker containers on the
+# default bridge network (docker0) may read the UPS, for example a statistics app such as Nutify, while this server's
+# NUT keeps the UPS and the shutdown. Three parts, all taken away again when the setting is off:
+# - upsd also listens on the IPv4 address of docker0 (read each time: Docker may use another subnet), in a block of
+#   upsd.conf marked with CONTAINER_HEAD. The line is written only while docker0 has that address: an upsd told to
+#   listen on an address the server does not have logs "not listening" (NUT 2.8) or may not start at all.
+#   docker0 usually appears after NUT has started (Docker starts with the array), so the docker_started event of
+#   emhttpd runs "rc.nut container_listen", which adds the line and restarts upsd once.
+# - a firewall rule drops port 3493 on that address for packets that do not come in on docker0. Linux accepts a
+#   packet for any of its addresses on any interface, so without it a LAN machine with a route to the Docker subnet
+#   through this server could still reach upsd. No rule, no listening (fail closed).
+# - a read-only account in upsd.users (no actions, no instcmds, no upsmon role) with a generated password, shown on
+#   the settings page. It is kept while the setting stays on; switching the setting off removes it.
+CONTAINER_HEAD="# NUT-DW-CONTAINERS: Docker containers may read the UPS (NUT Settings), so upsd also listens on the Docker bridge below."
+CONTAINER_USERS_HEAD="# NUT-DW-CONTAINERS: read-only account for Docker containers (NUT Settings): no actions, no instcmds, no upsmon role."
+CONTAINER_USER="container"
+CONTAINER_IF="docker0"
+CONTAINER_STATE="/var/run/nut-dw-containers"
+CONTAINER_FW_TAG="nut-dw-containers"
+CONTAINER_TARGET=""
+CONTAINER_ACTIVE=""
+CONTAINER_PREVIOUS=""
+CONTAINER_SKIP=""
+
+container_wanted() {
+    [ "$CONTAINERS" == "enable" ] && [ "$MODE" != "slave" ] && [ "$MANUAL" != "enable" ]
+}
+
+# the IPv4 address of the Docker bridge, empty when it has none (Docker not started)
+docker_bridge_addr() {
+    ip -4 -o addr show dev "$CONTAINER_IF" 2>/dev/null | awk '{ a = $4; sub(/\/.*/, "", a); if (a ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print a; exit } }'
+}
+
+# $1 = on (with $2 = address) or off: the INPUT rule that keeps port 3493 on the bridge address to docker0
+container_firewall() {
+    local line want
+    if ! command -v iptables >/dev/null 2>&1; then
+        [ "$1" == "on" ] && { echo "ERROR: iptables is missing, so upsd does not listen for Docker containers (it would be reachable from the network)."; return 1; }
+        return 0
+    fi
+    want=(-d "$2/32" ! -i "$CONTAINER_IF" -p tcp -m tcp --dport 3493 -m comment --comment "$CONTAINER_FW_TAG" -j DROP)
+    [ "$1" == "on" ] && iptables -C INPUT "${want[@]}" 2>/dev/null && return 0
+    while read -r line; do
+        [ -n "$line" ] || continue
+        # shellcheck disable=SC2086 # a rule as printed by iptables -S: plain words, the tag has no spaces
+        iptables ${line/#-A /-D }
+    done < <(iptables -S INPUT 2>/dev/null | grep -F -- "--comment $CONTAINER_FW_TAG")
+    [ "$1" == "on" ] || return 0
+    if ! iptables -I INPUT 1 "${want[@]}"; then
+        echo "ERROR: the firewall rule for Docker containers could not be set, so upsd does not listen on ${2}."
+        return 1
+    fi
+}
+
+# called by manage_listen: the address to write into upsd.conf for containers (CONTAINER_TARGET), firewall first
+container_target() {
+    local addr
+    CONTAINER_TARGET=""
+    CONTAINER_PREVIOUS="$(cat "$CONTAINER_STATE" 2>/dev/null)"
+    if ! container_wanted || [ -n "$CONTAINER_SKIP" ]; then
+        container_firewall off
+        return 0
+    fi
+    addr="$(docker_bridge_addr)"
+    if [ -z "$addr" ]; then
+        echo "Docker containers may read the UPS, but ${CONTAINER_IF} has no IPv4 address yet (Docker is not running): upsd listens for containers once Docker starts."
+        container_firewall off
+        return 0
+    fi
+    container_firewall on "$addr" || return 0
+    CONTAINER_TARGET="$addr"
+}
+
+# the password of the container account in upsd.users ($1), from the plugin's block only
+container_password() {
+    CONTAINER_USERS_HEAD="$CONTAINER_USERS_HEAD" CONTAINER_USER="$CONTAINER_USER" awk '
+        BEGIN { h = ENVIRON["CONTAINER_USERS_HEAD"]; u = "[" ENVIRON["CONTAINER_USER"] "]"; blk = 0 }
+        $0 == h { blk = 1; next }
+        blk && $0 == u { next }
+        blk && /^password = "[A-Za-z0-9]+"$/ { v = $0; sub(/^password = "/, "", v); sub(/"$/, "", v); print v; exit }
+        { blk = 0 }' "$1" 2>/dev/null
+}
+
+# add ($2 = on) or take out ($2 = off) the container account of upsd.users ($1); the password stays while it is on
+container_user() {
+    local f="$1" pass="" others
+    [ -f "$f" ] || return 0
+    if [ "$2" == "on" ]; then
+        if [ "$MONUSER" == "$CONTAINER_USER" ] || [ "$SLAVEUSER" == "$CONTAINER_USER" ]; then
+            echo "ERROR: the NUT Monitor or Slave Username is '${CONTAINER_USER}', the name of the container account: choose another username; no container account was added."
+            set -- "$f" off
+        fi
+    fi
+    if [ "$2" == "on" ]; then
+        # an account of the same name that is not the plugin's own: leave the file alone
+        others="$(CONTAINER_USERS_HEAD="$CONTAINER_USERS_HEAD" CONTAINER_USER="$CONTAINER_USER" awk '
+            BEGIN { h = ENVIRON["CONTAINER_USERS_HEAD"]; u = "[" ENVIRON["CONTAINER_USER"] "]"; p = "" }
+            $0 == u && p != h { n++ } { p = $0 } END { print n + 0 }' "$f")"
+        if [ "$others" != "0" ]; then
+            echo "ERROR: upsd.users already has an account [${CONTAINER_USER}] of its own; no container account was added."
+            set -- "$f" off
+        else
+            pass="$(container_password "$f")"
+            if [ -z "$pass" ]; then
+                pass="$(tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c 24)"
+                if [ ${#pass} -ne 24 ]; then
+                    echo "ERROR: no password could be made for the container account; none was added."
+                    set -- "$f" off
+                fi
+            fi
+        fi
+    fi
+    CONTAINER_USERS_HEAD="$CONTAINER_USERS_HEAD" CONTAINER_USER="$CONTAINER_USER" CONTAINER_PASS="$pass" CONTAINER_ON="$2" awk '
+        BEGIN { h = ENVIRON["CONTAINER_USERS_HEAD"]; u = "[" ENVIRON["CONTAINER_USER"] "]"; blk = 0 }
+        $0 == h { blk = 1; next }
+        blk && ($0 == u || /^password = /) { next }
+        { blk = 0; print }
+        END { if (ENVIRON["CONTAINER_ON"] == "on") { print h; print u; print "password = \"" ENVIRON["CONTAINER_PASS"] "\"" } }' "$f" > "$f.tmp" \
+        || { rm -f "$f.tmp"; echo "ERROR: upsd.users could not be rewritten for the container account; it is unchanged."; return 0; }
+    if ! cmp -s "$f.tmp" "$f"; then
+        cat "$f.tmp" > "$f"
+        [ "$2" == "on" ] && echo "Docker containers may read the UPS: upsd.users has the read-only account ${CONTAINER_USER} (password on the NUT Settings page)."
+        [ "$2" == "off" ] && echo "Docker container access is off: the account ${CONTAINER_USER} was taken out of upsd.users."
+    fi
+    rm -f "$f.tmp"
+}
+
+# after manage_listen and network_guard: the account, and which bridge address upsd is meant to listen on now
+# (CONTAINER_ACTIVE: the guard may have commented the line out; an active LISTEN 0.0.0.0 covers the address too)
+container_finish() {
+    local conf=/etc/nut/upsd.conf
+    if container_wanted; then container_user /etc/nut/upsd.users on; else container_user /etc/nut/upsd.users off; fi
+    CONTAINER_ACTIVE=""
+    if [ -n "$CONTAINER_TARGET" ] && \
+       awk -v a="$CONTAINER_TARGET" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") { f = 1 } END { exit !f }' "$conf" 2>/dev/null; then
+        CONTAINER_ACTIVE="$CONTAINER_TARGET"
+    elif [ -n "$CONTAINER_TARGET" ]; then
+        echo "Docker containers may read the UPS, but upsd stays off ${CONTAINER_TARGET} while the network guard is on."
+        container_firewall off
+    fi
+    if [ -n "$CONTAINER_ACTIVE" ]; then echo "$CONTAINER_ACTIVE" > "$CONTAINER_STATE"; else rm -f "$CONTAINER_STATE"; fi
 }
 # --------------------------------------------------------------------------------------------------------------------
 
@@ -645,6 +827,7 @@ write_config() {
 
     manage_listen
     network_guard
+    container_finish
 
     # save conf files to flash drive regardless of mode
     # also here in case someone directly modified files in /etc/nut
@@ -904,9 +1087,25 @@ case "$1" in
     write_config)
         write_config
         ;;
+    container_listen) # Docker has started (emhttpd event docker_started): upsd.conf, upsd.users and upsd only
+        manage_listen
+        network_guard
+        container_finish
+        for f in upsd.conf upsd.users; do
+            cmp -s "/etc/nut/$f" "$PLGPATH/ups/$f" || cp -f "/etc/nut/$f" "$PLGPATH/ups/$f" || echo "WARNING: $f could not be copied to the flash drive."
+        done
+        if [ "$MODE" != "slave" ] && pgrep -x upsd >/dev/null 2>&1; then
+            restart_upsd_off_network
+            if [ -n "$UPSD_STOPPED_OFF_NETWORK" ]; then
+                start_upsd
+            else
+                /usr/sbin/upsd -c reload
+            fi
+        fi
+        ;;
     backup_logs)
         backup_logs
         ;;
     *)
-    echo "Usage: $0 {start|start_upsmon|stop|shutdown|reload|restart|write_config}"
+    echo "Usage: $0 {start|start_upsmon|stop|shutdown|reload|restart|write_config|container_listen}"
 esac

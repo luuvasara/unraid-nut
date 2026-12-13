@@ -1,0 +1,18 @@
+#!/bin/bash
+#
+# Copyright luuvasara (as author and maintainer of this file)
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License 2
+# as published by the Free Software Foundation.
+#
+# emhttpd runs this when Docker has started (with the array). With "Allow Docker Containers to Read the UPS" on,
+# the Docker bridge (docker0) exists only now, so upsd is told to listen on it. emhttpd waits for event scripts,
+# so the work runs in the background (rc.nut may wait for its lock).
+CONFIG=/boot/config/plugins/nut-dw/nut-dw.cfg
+[ -r "$CONFIG" ] || exit 0
+grep -qx 'SERVICE="enable"' "$CONFIG" || exit 0
+grep -qx 'CONTAINERS="enable"' "$CONFIG" || exit 0
+[ -x /etc/rc.d/rc.nut ] || exit 0
+setsid bash -c '/etc/rc.d/rc.nut container_listen 2>&1 | logger -t "rc.nut"' </dev/null >/dev/null 2>&1 &
+exit 0
