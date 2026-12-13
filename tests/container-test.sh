@@ -68,6 +68,7 @@ MONPW=MonOwn7x; SLVPW=SlvOwn8x
 sed -e 's/^SERVICE=.*/SERVICE="enable"/' -e 's/^MANUAL=.*/MANUAL="onlyups"/' -e 's/^MODE=.*/MODE="standalone"/' \
     -e "s/^MONPASS=.*/MONPASS=\"$(printf %s $MONPW | base64)\"/" -e "s/^SLAVEPASS=.*/SLAVEPASS=\"$(printf %s $SLVPW | base64)\"/" \
     "$P/default.cfg" > "$BOOT/nut-dw.cfg"
+GUARD_MARK_T="#NUT-DW-GUARD# "   # the network guard's comment marker in upsd.conf (rc.nut GUARD_MARK)
 cfg() { sed -i "s|^$1=.*|$1=\"$2\"|" "$BOOT/nut-dw.cfg"; }
 rc() { local r; PATH=$T/bin:$PATH /etc/rc.d/rc.nut "$@" > $T/rc.out 2>&1; r=$?; [ $r = 0 ] || { echo "     rc.nut $* rc=$r, last lines:"; tail -5 $T/rc.out | sed 's/^/     | /'; }; return $r; }
 
@@ -207,7 +208,31 @@ ok 'grep -qx "LISTEN 0.0.0.0" /etc/nut/upsd.conf && ! grep -qx "LISTEN 172.17.0.
 ok 'reach_wait ctr 172.17.0.1' "the container reads the UPS through 0.0.0.0"
 pid4=$(upsd_pid); rc reload
 ok '[ "$(upsd_pid)" = "$pid4" ]' "a second reload does not restart upsd"
+
+echo "---- F2. Netserver with LISTEN 0.0.0.0 on another port: it does not cover the bridge (CodeRabbit 2026-12-13)"
+for f in /etc/nut/upsd.conf $BOOT/ups/upsd.conf; do sed -i 's/^LISTEN 0.0.0.0$/LISTEN 0.0.0.0 3495/' "$f"; done
+rc restart; info "restart rc=$?"
+ok 'grep -qx "LISTEN 0.0.0.0 3495" /etc/nut/upsd.conf && grep -qx "LISTEN 172.17.0.1" /etc/nut/upsd.conf' "0.0.0.0 on port 3495: the bridge line is added"
+ok 'reach_wait ctr 172.17.0.1' "the container reads the UPS at 172.17.0.1, port 3493"
+ok '[ "$(rule)" = 1 ] && [ "$(cat /var/run/nut-dw-containers 2>&1)" = 172.17.0.1 ]' "rule and state file for the bridge address"
+
+echo "---- F4. Netserver, LISTEN 0.0.0.0 commented out by the network guard, passwords no longer default (CodeRabbit 2026-12-13)"
+for f in /etc/nut/upsd.conf $BOOT/ups/upsd.conf; do sed -i "s/^LISTEN 0.0.0.0 3495$/${GUARD_MARK_T}LISTEN 0.0.0.0/" "$f"; done
+ok 'grep -qx "${GUARD_MARK_T}LISTEN 0.0.0.0" /etc/nut/upsd.conf' "control: upsd.conf has the guard-commented 0.0.0.0 line"
+rc restart; info "restart rc=$?: $(grep -iE 'WARNING|bridge|guard|password' $T/rc.out | tr '\n' ' ')"
+ok 'grep -qx "LISTEN 0.0.0.0" /etc/nut/upsd.conf && ! grep -qx "LISTEN 172.17.0.1" /etc/nut/upsd.conf' "the guard puts 0.0.0.0 back and no bridge line is added next to it"
+ok '! grep -q "starting it without" $T/rc.out && reach_wait ctr 172.17.0.1' "upsd starts normally and the container reads the UPS through 0.0.0.0"
+ok '[ "$(rule)" = 1 ]' "the firewall rule stays"
 cfg MODE standalone; cfg CONTAINERS disable; rc reload
+
+echo "---- F3. setting switched off with write_config alone (upsd not restarted), then reload (CodeRabbit 2026-12-13)"
+cfg CONTAINERS enable; rc reload
+ok 'socks | grep -q "172.17.0.1:3493" && [ "$(rule)" = 1 ]' "control: upsd listens on the bridge, with its rule"
+cfg CONTAINERS disable; rc write_config; info "write_config: $(grep -iE 'bridge|firewall' $T/rc.out | tr '\n' ' ')"
+ok 'socks | grep -q "172.17.0.1:3493" && [ "$(rule)" = 1 ] && [ -e /var/run/nut-dw-containers ]' "write_config alone: upsd still listens on the bridge, so its rule and state file stay"
+ok '! tcp lan 172.17.0.1 3493' "the routed LAN machine still cannot connect"
+rc reload
+ok '! socks | grep -q 172.17 && [ "$(rule)" = 0 ] && [ ! -e /var/run/nut-dw-containers ]' "reload: upsd left the bridge, then the rule and the state file went"
 
 echo "---- G. measured: upsd told to listen on an address this server does not have"
 pkill -x upsd; sleep 1

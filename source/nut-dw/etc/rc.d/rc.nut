@@ -463,15 +463,20 @@ listen_lines() {
     CONTAINER_HEAD="$CONTAINER_HEAD" CONTAINER_ADDR="$4" awk '
         BEGIN { m = ENVIRON["STANDALONE_MARK"]; h = ENVIRON["STANDALONE_HEAD"]; g = ENVIRON["GUARD_MARK"]; s = (ENVIRON["LISTEN_WAY"] == "standalone"); blk = 0
                 ch = ENVIRON["CONTAINER_HEAD"]; ca = ENVIRON["CONTAINER_ADDR"]; cblk = 0; covered = 0 }
+        # a LISTEN line that already serves containers: 0.0.0.0 or the bridge address, on the default port 3493
+        function cov(a, p) { return (a == "0.0.0.0" || a == ca) && (p == "" || p == "3493") }
         $0 == h { blk = 1; cblk = 0; next }
         $0 == ch { cblk = 1; blk = 0; next }
         blk && ($0 == "LISTEN 127.0.0.1" || $0 == "LISTEN ::1") { next }
         cblk && ($1 == "LISTEN" || (index($0, g) == 1 && substr($0, length(g) + 1) ~ /^LISTEN[[:space:]]/)) { next }
         { blk = 0; cblk = 0 }
-        !s && index($0, m) == 1 { r = substr($0, length(m) + 1); split(r, f); if (f[2] == "0.0.0.0" || f[2] == ca) covered = 1; print r; next }
+        !s && index($0, m) == 1 { r = substr($0, length(m) + 1); split(r, f); if (cov(f[2], f[3])) covered = 1; print r; next }
+        # a line the network guard commented out: it comes back with the guard (then it covers), or stays out with it
+        # (then the bridge line would be commented out too)
+        !s && index($0, g) == 1 { r = substr($0, length(g) + 1); split(r, f); if (f[1] == "LISTEN" && cov(f[2], f[3])) covered = 1 }
         s && index($0, g) == 1 { r = substr($0, length(g) + 1); split(r, f); if (f[1] == "LISTEN") { print m r; next } }
         s && $1 == "LISTEN" { print m $0; next }
-        !s && $1 == "LISTEN" && ($2 == "0.0.0.0" || $2 == ca) { covered = 1 }
+        !s && $1 == "LISTEN" && cov($2, $3) { covered = 1 }
         { print }
         END { if (s) { print h; print "LISTEN 127.0.0.1"; if (ENVIRON["LISTEN_V6"] == "1") print "LISTEN ::1" }
               if (ca != "" && (s || !covered)) { print ch; print "LISTEN " ca } }' "$1"
@@ -522,8 +527,10 @@ upsd_network_listeners() {
     local out
     command -v ss >/dev/null 2>&1 || return 2
     out="$(ss -ltnp 2>/dev/null)" || return 2
-    awk 'index($0, "((\"upsd\",") {
-            a = $4; sub(/:[^:]*$/, "", a); sub(/%.*$/, "", a); gsub(/^\[|\]$/, "", a)
+    # $1: only sockets on this port (ex. 3493), for the container checks
+    awk -v want="${1:-}" 'index($0, "((\"upsd\",") {
+            a = $4; p = a; sub(/^.*:/, "", p); sub(/:[^:]*$/, "", a); sub(/%.*$/, "", a); gsub(/^\[|\]$/, "", a)
+            if (want != "" && p != want) next
             if (a !~ /^127\./ && a != "::1" && a !~ /^::ffff:127\./) print a
         }' <<<"$out"
 }
@@ -536,12 +543,13 @@ upsd_network_listeners() {
 # - container access is off (or the address changed) and upsd still listens on the old container address.
 UPSD_STOPPED_OFF_NETWORK=""
 restart_upsd_off_network() {
-    local addrs rc extra="" why=""
+    local addrs on3493 rc extra="" why=""
     UPSD_STOPPED_OFF_NETWORK=""
     [ "$MODE" == "slave" ] && return 0
     [ "$LISTEN_MANAGED" == "standalone" ] || [ -n "$CONTAINER_ACTIVE" ] || [ -n "$CONTAINER_PREVIOUS" ] || return 0
     pgrep -x upsd >/dev/null 2>&1 || return 0
     addrs="$(upsd_network_listeners)"; rc=$?
+    [ $rc -eq 0 ] && { on3493="$(upsd_network_listeners 3493)"; rc=$?; }
     if [ $rc -ne 0 ]; then
         echo "WARNING: could not read the addresses upsd listens on (ss); restart NUT to be sure upsd listens on the addresses of upsd.conf."
         return 0
@@ -550,11 +558,11 @@ restart_upsd_off_network() {
         extra="$(grep -vxF -- "${CONTAINER_ACTIVE:-#none#}" <<<"$addrs" | sed '/^$/d')"
         [ -n "$extra" ] && why="NUT Mode is Standalone, but upsd still listens on $(tr '\n' ' ' <<<"$extra")from an earlier configuration"
     fi
-    if [ -z "$why" ] && [ -n "$CONTAINER_ACTIVE" ] && ! grep -qxF -e "$CONTAINER_ACTIVE" -e 0.0.0.0 <<<"$addrs"; then
+    if [ -z "$why" ] && [ -n "$CONTAINER_ACTIVE" ] && ! grep -qxF -e "$CONTAINER_ACTIVE" -e 0.0.0.0 <<<"$on3493"; then
         why="Docker containers may read the UPS, but upsd does not listen on the Docker bridge (${CONTAINER_ACTIVE}) yet"
     fi
-    if [ -z "$why" ] && [ -n "$CONTAINER_PREVIOUS" ] && [ "$CONTAINER_PREVIOUS" != "$CONTAINER_ACTIVE" ] && grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$addrs" \
-       && ! awk -v a="$CONTAINER_PREVIOUS" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") { f = 1 } END { exit !f }' /etc/nut/upsd.conf 2>/dev/null; then
+    if [ -z "$why" ] && [ -n "$CONTAINER_PREVIOUS" ] && [ "$CONTAINER_PREVIOUS" != "$CONTAINER_ACTIVE" ] && grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$on3493" \
+       && ! awk -v a="$CONTAINER_PREVIOUS" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493") { f = 1 } END { exit !f }' /etc/nut/upsd.conf 2>/dev/null; then
         why="upsd still listens on the Docker bridge (${CONTAINER_PREVIOUS}), which upsd.conf no longer lists"
     fi
     [ -z "$why" ] && return 0
@@ -619,19 +627,42 @@ container_firewall() {
     fi
 }
 
+# true while the running upsd still listens on the bridge address of the last run (CONTAINER_PREVIOUS): its firewall
+# rule and the state file stay until upsd has restarted without it (a write_config alone does not restart upsd)
+container_previous_live() {
+    [ -n "$CONTAINER_PREVIOUS" ] && pgrep -x upsd >/dev/null 2>&1 && upsd_network_listeners 3493 | grep -qxF -- "$CONTAINER_PREVIOUS"
+}
+
+# firewall rule off, unless the running upsd still listens on the previous bridge address
+container_firewall_off_when_unused() {
+    if container_previous_live; then
+        echo "upsd still listens on the Docker bridge (${CONTAINER_PREVIOUS}) until it restarts: its firewall rule stays until then."
+        return 0
+    fi
+    container_firewall off
+}
+
+# after upsd was restarted or reloaded: drop the rule and state of a bridge address upsd no longer listens on
+container_settle() {
+    [ -n "$CONTAINER_ACTIVE" ] && return 0
+    container_previous_live && return 0
+    container_firewall off
+    rm -f "$CONTAINER_STATE"
+}
+
 # called by manage_listen: the address to write into upsd.conf for containers (CONTAINER_TARGET), firewall first
 container_target() {
     local addr
     CONTAINER_TARGET=""
     CONTAINER_PREVIOUS="$(cat "$CONTAINER_STATE" 2>/dev/null)"
     if ! container_wanted || [ -n "$CONTAINER_SKIP" ]; then
-        container_firewall off
+        container_firewall_off_when_unused
         return 0
     fi
     addr="$(docker_bridge_addr)"
     if [ -z "$addr" ]; then
         echo "Docker containers may read the UPS, but ${CONTAINER_IF} has no IPv4 address yet (Docker is not running): upsd listens for containers once Docker starts."
-        container_firewall off
+        container_firewall_off_when_unused
         return 0
     fi
     container_firewall on "$addr" || return 0
@@ -699,13 +730,17 @@ container_finish() {
     if container_wanted; then container_user /etc/nut/upsd.users on; else container_user /etc/nut/upsd.users off; fi
     CONTAINER_ACTIVE=""
     if [ -n "$CONTAINER_TARGET" ] && \
-       awk -v a="$CONTAINER_TARGET" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") { f = 1 } END { exit !f }' "$conf" 2>/dev/null; then
+       awk -v a="$CONTAINER_TARGET" '$1 == "LISTEN" && ($2 == a || $2 == "0.0.0.0") && ($3 == "" || $3 == "3493") { f = 1 } END { exit !f }' "$conf" 2>/dev/null; then
         CONTAINER_ACTIVE="$CONTAINER_TARGET"
     elif [ -n "$CONTAINER_TARGET" ]; then
         echo "Docker containers may read the UPS, but upsd stays off ${CONTAINER_TARGET} while the network guard is on."
-        container_firewall off
+        container_firewall_off_when_unused
     fi
-    if [ -n "$CONTAINER_ACTIVE" ]; then echo "$CONTAINER_ACTIVE" > "$CONTAINER_STATE"; else rm -f "$CONTAINER_STATE"; fi
+    if [ -n "$CONTAINER_ACTIVE" ]; then
+        echo "$CONTAINER_ACTIVE" > "$CONTAINER_STATE"
+    elif ! container_previous_live; then
+        rm -f "$CONTAINER_STATE"
+    fi
 }
 # --------------------------------------------------------------------------------------------------------------------
 
@@ -1039,6 +1074,7 @@ case "$1" in
         write_config
         sleep 1
         start
+        container_settle
         ;;
     start_upsmon) # starts upsmon only (for a ups client box)
         sleep 1
@@ -1066,6 +1102,7 @@ case "$1" in
             else
                 /usr/sbin/upsd -c reload
             fi
+            container_settle
         fi
         /usr/sbin/upsmon -c reload
         ;;
@@ -1101,6 +1138,7 @@ case "$1" in
             else
                 /usr/sbin/upsd -c reload
             fi
+            container_settle
         fi
         ;;
     backup_logs)
