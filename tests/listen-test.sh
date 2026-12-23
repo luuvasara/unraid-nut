@@ -40,7 +40,7 @@ fake() { mkdir -p "$(dirname "$1")"; cat > "$1"; chmod 755 "$1"; }
 getent group nut >/dev/null || groupadd -g 218 nut
 
 # ---- stand-ins -------------------------------------------------------------------------------------------------------
-cp "$(command -v sleep)" $T/daemon/upsd          # a process whose name is "upsd", for pgrep -x / pkill -x
+cp "$(command -v sleep)" $T/daemon/upsd          # a running upsd: rc.nut finds it by this program file (UPSD_BIN, set below)
 fake /usr/sbin/upsd <<F
 #!/bin/bash
 S=$T/upsd.listen
@@ -97,7 +97,7 @@ install() {
     rm -rf "$P" "$BOOT" /etc/nut /var/run/nut-dw-guard /var/run/rc.nut.lock
     mkdir -p /usr/local/emhttp/plugins /etc/rc.d /var/run "$BOOT/ups" /etc/nut /usr/sbin
     cp -a "$SRC/source/nut-dw/usr/local/emhttp/plugins/nut-dw" "$P"
-    sed "s|^IF_INET6=.*|IF_INET6=$T/if_inet6.${3:-v6}|" "$SRC/source/nut-dw/etc/rc.d/rc.nut" > /etc/rc.d/rc.nut
+    sed "s|^IF_INET6=.*|IF_INET6=$T/if_inet6.${3:-v6}|; s|^UPSD_BIN=.*|UPSD_BIN=$T/daemon/upsd|" "$SRC/source/nut-dw/etc/rc.d/rc.nut" > /etc/rc.d/rc.nut
     chmod 755 /etc/rc.d/rc.nut
     printf '%s\n' '/sbin/mount -o remount,ro /boot' '# Now halt' > /etc/rc.d/rc.6
     printf '%s\n' '# Get time-out setting' > /etc/rc.d/rc.local_shutdown

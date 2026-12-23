@@ -2,6 +2,11 @@
 
 Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file.
 
+## 2026.12.23b
+- Stopping, restarting, updating or removing NUT ends only this server's own NUT processes. Before, it also ended upsmon and upsd inside Docker containers (ex. Nutify's own monitor), because the server sees container processes under the same names; such an app then missed UPS events until it was restarted.
+- Starting NUT no longer takes an upsmon or upsd in a container for this server's own. Before, NUT could report "upsmon is running" and leave this server without its monitor, so it would not shut down on low battery. The NUT Commands page, the statistics and the debug package check the same way.
+- An outdated pid file (left after a crash) is removed at start and stop. Before, with the NUT 2.7.4 backend an unrelated process that had been given the same number was ended, and with the current one a stop reported that NUT was still running.
+
 ## 2026.12.23a
 - The Plugins page shows the same picture as Community Applications. It showed the plain acorn of the original plugin, so the fork could not be told apart from it.
 - About tab: https addresses in the change list are links; before, they had to be copied by hand.

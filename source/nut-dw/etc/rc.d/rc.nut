@@ -18,6 +18,10 @@
 #
 
 DRIVERPATH=/usr/libexec/nut
+UPSD_BIN=/usr/sbin/upsd
+UPSMON_BIN=/usr/sbin/upsmon
+UPSSCHED_BIN=/usr/sbin/upssched
+PIDDIR=/var/run/nut
 export PATH=$PATH:$DRIVERPATH
 
 NUT_QUIET_INIT_UPSNOTIFY=true
@@ -133,11 +137,105 @@ write_batttest_cron() {
     fi
 }
 
+# ---- this server's own NUT processes ----
+# A process name is not enough to find them: pgrep, pkill and killall on the server also see the processes inside
+# Docker containers, and an app such as Nutify runs an upsmon of its own there. Ours are the processes that run the
+# given program file AND share the process and mount namespaces of the server (pid 1). A pid file only counts when
+# its pid is such a process: after a crash the number may belong to something else.
+
+# true if pid $1 runs program $2 (a path, or a pattern such as "$DRIVERPATH/*") on this server, not in a container
+is_host_process() {
+    local exe
+    [[ "$1" =~ ^[0-9]+$ ]] || return 1
+    exe="$(readlink "/proc/$1/exe" 2>/dev/null)" || return 1
+    # shellcheck disable=SC2053 # $2 may be a pattern
+    [[ "${exe% (deleted)}" == $2 ]] || return 1   # "(deleted)": a package update replaced the file while it runs
+    [ "/proc/$1/ns/pid" -ef /proc/1/ns/pid ] && [ "/proc/$1/ns/mnt" -ef /proc/1/ns/mnt ]
+}
+
+# the pids of program $1 (as in is_host_process), one per line; false if there is none
+host_pids() {
+    local pid rc=1
+    # processes come and go during the scan and kernel threads have no exe: those errors mean "not this one"
+    # shellcheck disable=SC2044 # the paths are /proc/<number>, no spaces
+    for pid in $(find /proc/[0-9]*/exe -maxdepth 0 \( -lname "$1" -o -lname "$1 (deleted)" \) -printf '%h\n' 2>/dev/null); do
+        is_host_process "${pid#/proc/}" "$1" && { echo "${pid#/proc/}"; rc=0; }
+    done
+    return $rc
+}
+
+# true if pid file $1 holds the pid of the process it is named after: upsd.pid, upsmon.pid or <driver>-<ups>.pid
+pidfile_is_ours() {
+    local pid exe name="${1##*/}"
+    pid="$(tr -d '[:space:]' < "$1")"
+    case "$name" in
+        upsd.pid) is_host_process "$pid" "$UPSD_BIN" ;;
+        upsmon.pid) is_host_process "$pid" "$UPSMON_BIN" ;;
+        *)  # by name as well: ups.conf may set another driverpath
+            is_host_process "$pid" "$DRIVERPATH/*" && return 0
+            is_host_process "$pid" "*" || return 1
+            exe="$(readlink "/proc/$pid/exe" 2>/dev/null)"; exe="${exe% (deleted)}"; exe="${exe##*/}"
+            [[ -n "$exe" && ( "$name" == "$exe"-* || "$name" == "$exe".pid ) ]] ;;
+    esac
+}
+
+# NUT's own "-c reload", "upsdrvctl stop" and a starting driver signal the pid in the pid file; NUT 2.7.4 does so without
+# looking whose it is (measured; 2.8.5 compares the program name). So: remove pid files that are not about our process, and write the missing one of a
+# running upsd or upsmon.
+check_pidfiles() {
+    local f bin pid pids p parent
+    for f in "$PIDDIR"/*.pid; do
+        [ -e "$f" ] || continue
+        pidfile_is_ours "$f" && continue
+        echo "Removing the outdated pid file ${f} (process $(tr -cd '0-9' < "$f") is not this server's NUT)."
+        rm -f "$f"
+    done
+    for bin in "$UPSD_BIN" "$UPSMON_BIN"; do
+        f="$PIDDIR/${bin##*/}.pid"
+        [ -e "$f" ] && continue
+        pids="$(host_pids "$bin")" || continue
+        # several upsmon: the first one is meant, a child of it only runs a notification. Started without -p, upsmon is
+        # a root parent that waits and a child of another user that does the work: then the child is meant.
+        pid=""
+        for p in $pids; do
+            parent="$(awk '$1 == "PPid:" { print $2 }' "/proc/$p/status" 2>/dev/null)"
+            if ! grep -qxF -- "$parent" <<<"$pids"; then
+                [ -n "$pid" ] || pid="$p"
+            elif [ "$(stat -c %u "/proc/$p" 2>/dev/null)" != "$(stat -c %u "/proc/$parent" 2>/dev/null)" ]; then
+                pid="$p"; break
+            fi
+        done
+        [ -n "$pid" ] || continue
+        mkdir -p "$PIDDIR" && echo "$pid" > "$f"
+    done
+}
+
+# end every process of program $1 on this server ($2: its name for the messages): TERM, after 30 seconds KILL
+stop_host_processes() {
+    local pids try
+    for try in $(seq 0 30); do
+        pids="$(host_pids "$1")" || return 0
+        # shellcheck disable=SC2086 # one pid per word
+        kill $pids 2>/dev/null
+        sleep 1
+    done
+    pids="$(host_pids "$1")" || return 0
+    echo "WARNING: ${2} did not end within 30 seconds, ending it now."
+    # shellcheck disable=SC2086
+    kill -9 $pids 2>/dev/null
+    sleep 1
+    ! host_pids "$1" >/dev/null
+}
+
 # true if the driver for UPS $1 (default: the GUI-configured UPS name) is running
 monitored_driver_running() {
-    local pidfile
-    for pidfile in /var/run/nut/*-"${1:-$NAME}".pid; do
-        [ -e "$pidfile" ] && kill -0 "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null && return 0
+    local ups="${1:-$NAME}" pidfile pid
+    for pidfile in "$PIDDIR"/*-"$ups".pid; do
+        [ -e "$pidfile" ] && pidfile_is_ours "$pidfile" && return 0
+    done
+    # without a pid file: upsdrvctl starts a driver as "<driver> -a <ups>"
+    for pid in $(host_pids "$DRIVERPATH/*"); do
+        tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -A1 -xF -- -a | grep -qxF -- "$ups" && return 0
     done
     return 1
 }
@@ -175,7 +273,7 @@ start_driver() {
         # upsdrvctl fails if any one driver fails. Only abort when no driver
         # is running at all; otherwise carry on so upsd and upsmon still
         # protect the system with the UPS devices that did come up.
-        if ! pgrep -f "^$DRIVERPATH/" >/dev/null 2>&1; then
+        if ! host_pids "$DRIVERPATH/*" >/dev/null; then
             error_at_start
         fi
         echo "WARNING: NUT failed to start one or more UPS drivers, continuing with the drivers that did start."
@@ -196,25 +294,11 @@ start_driver() {
 }
 
 stop_upsd() {
-    if pgrep -x upsd >/dev/null 2>&1; then
-        /usr/sbin/upsd -c stop
-
-        TIMER=0
-        while killall upsd 2>/dev/null; do
-            sleep 1
-            killall upsd
-            TIMER=$((TIMER+1))
-            if [ $TIMER -ge 30 ]; then
-                killall -9 upsd
-                sleep 1
-                break
-            fi
-        done
-    fi
+    stop_host_processes "$UPSD_BIN" upsd
 }
 
 start_upsd() {
-    if pgrep -x upsd >/dev/null 2>&1; then
+    if host_pids "$UPSD_BIN" >/dev/null; then
         echo "NUT upsd is running..."
     elif ! /usr/sbin/upsd -u root; then
         # NUT 2.8 does not start at all when one LISTEN address is missing (measured: "Fatal error: some listening
@@ -234,7 +318,7 @@ start_upsd() {
 }
 
 start_upsmon() {
-    if pgrep -x upsmon >/dev/null 2>&1; then
+    if host_pids "$UPSMON_BIN" >/dev/null; then
         echo "NUT upsmon is running..."
     else
         /usr/sbin/upsmon -p || error_at_start
@@ -251,6 +335,7 @@ start() {
             echo "ERROR: NUT has encountered an unexpected result disabling all USB power management: ${OVRESULT}"
         fi
     fi
+    check_pidfiles
     if [ "$MODE" != "slave" ]; then
         start_driver
         sleep 1
@@ -261,29 +346,17 @@ start() {
 }
 
 stop() {
+    local pids
     echo "Stopping the NUT services... "
-    if pgrep -x upsmon >/dev/null 2>&1; then
-        /usr/sbin/upsmon -c stop
-
-        TIMER=0
-        while killall upsmon 2>/dev/null; do
-            sleep 1
-            killall upsmon
-            TIMER=$((TIMER+1))
-            if [ $TIMER -ge 30 ]; then
-                killall -9 upsmon
-                sleep 1
-                break
-            fi
-        done
-    fi
+    stop_host_processes "$UPSMON_BIN" upsmon
 
     stop_upsd
 
     # on-battery workers and upssched timers must not outlive the services (a stale worker can still set FSD)
     # anchored on the command line start: a bare substring would also kill e.g. an ssh or bash -c that merely mentions the path
-    pkill -f -- '^((/usr)?/bin/bash[[:space:]]+|bash[[:space:]]+)?/usr/sbin/nut-notify([[:space:]]|$)' 2>/dev/null
-    pkill -x upssched 2>/dev/null
+    # --ns 1: only on this server, not in a container (the program file of these is bash, so the name has to do)
+    pkill --ns 1 --nslist pid,mnt -f -- '^((/usr)?/bin/bash[[:space:]]+|bash[[:space:]]+)?/usr/sbin/nut-notify([[:space:]]|$)' 2>/dev/null
+    pids="$(host_pids "$UPSSCHED_BIN")" && kill $pids 2>/dev/null
     rm -f /var/run/nut/upssched.pipe /var/run/nut/upssched.lock
 
     sleep 2
@@ -297,19 +370,17 @@ stop() {
         rm -f /var/run/nut/upsmon.pid
     fi
 
+    check_pidfiles
     /usr/sbin/upsdrvctl stop
+    # drivers upsdrvctl does not know: no pid file, or no longer in ups.conf
+    stop_host_processes "$DRIVERPATH/*" "the UPS driver"
 }
 
 check_down() {
-    for chkfile in /var/run/nut/*.pid; do
-        [ -e "$chkfile" ] || continue
-        chkpid=$(cat "$chkfile" 2>/dev/null)
-
-        if [[ $chkpid =~ ^[0-9]+$ ]]; then
-            kill -0 "$chkpid" &>/dev/null && return 1
-        fi
+    local program
+    for program in "$UPSD_BIN" "$UPSMON_BIN" "$DRIVERPATH/*"; do
+        host_pids "$program" >/dev/null && return 1
     done
-
     return 0
 }
 
@@ -548,7 +619,7 @@ restart_upsd_off_network() {
     UPSD_STOPPED_OFF_NETWORK=""
     [ "$MODE" == "slave" ] && return 0
     [ "$LISTEN_MANAGED" == "standalone" ] || [ -n "$CONTAINER_ACTIVE" ] || [ -n "$CONTAINER_PREVIOUS" ] || return 0
-    pgrep -x upsd >/dev/null 2>&1 || return 0
+    host_pids "$UPSD_BIN" >/dev/null || return 0
     addrs="$(upsd_network_listeners)"; rc=$?
     [ $rc -eq 0 ] && { on3493="$(upsd_network_listeners 3493)"; rc=$?; }
     if [ $rc -ne 0 ]; then
@@ -632,7 +703,7 @@ container_firewall() {
 # rule and the state file stay until upsd has restarted without it (a write_config alone does not restart upsd)
 container_previous_live() {
     local out
-    [ -n "$CONTAINER_PREVIOUS" ] && pgrep -x upsd >/dev/null 2>&1 || return 1
+    [ -n "$CONTAINER_PREVIOUS" ] && host_pids "$UPSD_BIN" >/dev/null || return 1
     # sockets that cannot be read (ss missing or failing) count as still listening: the rule stays
     out="$(upsd_network_listeners 3493)" || return 0
     grep -qxF -- "$CONTAINER_PREVIOUS" <<<"$out"
@@ -1085,6 +1156,7 @@ case "$1" in
         sleep 1
         write_config
         sleep 1
+        check_pidfiles
         start_upsmon
         ;;
     stop) # stops all UPS-related daemons
@@ -1098,6 +1170,7 @@ case "$1" in
         sleep 1
         write_config
         sleep 1
+        check_pidfiles
         if [ "$MODE" != "slave" ]; then
             start_driver
             sleep 1
@@ -1129,14 +1202,23 @@ case "$1" in
     write_config)
         write_config
         ;;
+    host_pids) # the pids of this server's own upsmon, upsd or drivers (not those in containers); false if none runs
+        case "$2" in
+            upsmon) host_pids "$UPSMON_BIN" ;;
+            upsd) host_pids "$UPSD_BIN" ;;
+            driver) host_pids "$DRIVERPATH/*" ;;
+            *) echo "Usage: $0 host_pids {upsmon|upsd|driver}" >&2; exit 2 ;;
+        esac
+        ;;
     container_listen) # Docker has started (emhttpd event docker_started): upsd.conf, upsd.users and upsd only
+        check_pidfiles
         manage_listen
         network_guard
         container_finish
         for f in upsd.conf upsd.users; do
             cmp -s "/etc/nut/$f" "$PLGPATH/ups/$f" || cp -f "/etc/nut/$f" "$PLGPATH/ups/$f" || echo "WARNING: $f could not be copied to the flash drive."
         done
-        if [ "$MODE" != "slave" ] && pgrep -x upsd >/dev/null 2>&1; then
+        if [ "$MODE" != "slave" ] && host_pids "$UPSD_BIN" >/dev/null; then
             restart_upsd_off_network
             if [ -n "$UPSD_STOPPED_OFF_NETWORK" ]; then
                 start_upsd
@@ -1150,5 +1232,5 @@ case "$1" in
         backup_logs
         ;;
     *)
-    echo "Usage: $0 {start|start_upsmon|stop|shutdown|reload|restart|write_config|container_listen}"
+    echo "Usage: $0 {start|start_upsmon|stop|shutdown|reload|restart|write_config|container_listen|host_pids}"
 esac

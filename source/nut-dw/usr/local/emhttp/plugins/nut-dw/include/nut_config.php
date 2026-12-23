@@ -94,11 +94,26 @@ $nut_batttest_ups       = trim(isset($nut_cfg['BATTTESTUPS'])         ? htmlspec
 $nut_onbattdelay        = trim(isset($nut_cfg['ONBATTDELAY'])         ? htmlspecialchars($nut_cfg['ONBATTDELAY'])               : '0');
 $nut_earlystage         = trim(isset($nut_cfg['EARLYSTAGE'])          ? htmlspecialchars($nut_cfg['EARLYSTAGE'])                : '0');
 
-// pidfile + /proc check: pgrep scans every process and costs ~0.3s per call on busy hosts
+// true if process $pid runs the program $name on this server itself: a container's processes are visible here too
+// (Nutify runs its own upsmon), and a pid from an old pid file may belong to something else by now
+function nut_host_process($pid, $name) {
+    // "(deleted)": a package update replaced the program file while it runs
+    $exe = preg_replace('/ \(deleted\)$/', '', (string)@readlink("/proc/$pid/exe"));
+    if ($exe === '' || basename($exe) !== $name) return false;
+    foreach (['pid', 'mnt'] as $ns) {
+        $own = @readlink("/proc/1/ns/$ns");
+        if (!$own || @readlink("/proc/$pid/ns/$ns") !== $own) return false;
+    }
+    return true;
+}
+// pid file first, then /proc: pgrep reads the status of every process and costs ~0.3s per call on busy hosts
 function nut_daemon_running($name, $pidfiles) {
     foreach ($pidfiles as $pidfile) {
         $pid = (int)@file_get_contents($pidfile);
-        if ($pid > 0 && trim(@file_get_contents("/proc/$pid/comm")) === $name) return true;
+        if ($pid > 0 && nut_host_process($pid, $name)) return true;
+    }
+    foreach (glob('/proc/[0-9]*', GLOB_NOSORT) ?: [] as $dir) {
+        if (nut_host_process(basename($dir), $name)) return true;
     }
     return false;
 }

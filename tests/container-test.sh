@@ -258,16 +258,18 @@ rc stop
 mkdir -p $T/real && cp /usr/sbin/upsd $T/real/upsd
 fake /usr/sbin/upsd <<F
 #!/bin/bash
-# the first start after $T/drop-bridge appears: docker0 disappears just before the real upsd starts
+# the first start after $T/drop-bridge appears: docker0 disappears just before the real upsd starts. The real one goes
+# back to its path first, because rc.nut knows a running upsd by its program file.
 if [ "\$*" = "-u root" ] && [ -e $T/drop-bridge ]; then rm -f $T/drop-bridge; ip link del docker0; fi
-exec $T/real/upsd "\$@"
+cp -p $T/real/upsd /usr/sbin/upsd.real && mv -f /usr/sbin/upsd.real /usr/sbin/upsd
+exec /usr/sbin/upsd "\$@"
 F
 touch $T/drop-bridge
 rc start; r=$?; info "start rc=$r: $(grep -iE 'WARNING|docker|bridge' $T/rc.out | tr '\n' ' ')"
 ok '[ $r = 0 ] && grep -q "starting it without" $T/rc.out' "the start says it starts upsd without the bridge address"
 ok 'reach_wait "" 127.0.0.1' "upsd runs and this server reads its UPS"
 ok '! grep -qx "LISTEN 172.17.0.1" /etc/nut/upsd.conf && [ ! -e /var/run/nut-dw-containers ] && [ "$(rule)" = 0 ]' "no bridge line, no state file, no rule left behind"
-cp $T/real/upsd /usr/sbin/upsd
+cmp $T/real/upsd /usr/sbin/upsd || exit 2   # the stand-in is gone
 docker_up 172.17.0.1/16; event
 ok 'reach_wait ctr 172.17.0.1' "the next docker_started event brings the container back"
 

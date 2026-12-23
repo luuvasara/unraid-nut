@@ -72,7 +72,8 @@ WORKER_RE='^((/usr)?/bin/bash[[:space:]]+|bash[[:space:]]+)?/usr/sbin/nut-notify
 # On line: cancel the shutdown workers of this UPS before anything slow (upssched can take 15 seconds)
 if [ "$NOTIFYTYPE" == "ONLINE" ]; then
     echo "Terminating monitoring instances of the program for [${UPS}]..." | logger -t "nut-notify[$$]"
-    for pid in $(pgrep -f "$WORKER_RE"); do
+    # --ns 1: only on this server; pgrep also sees the processes inside containers
+    for pid in $(pgrep --ns 1 --nslist pid,mnt -f "$WORKER_RE"); do
         [ "$pid" == "$$" ] && continue
         # only cancel shutdowns started by the same UPS (no UPSNAME = legacy, cancel all)
         if [ -z "$UPSNAME" ] || tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qxF "UPSNAME=${UPSNAME}"; then

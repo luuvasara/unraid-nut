@@ -223,8 +223,9 @@ stats_setup() {
 echo 250
 F
     [ -x /usr/bin/jq ] || ln -sf "$(command -v jq)" /usr/bin/jq
-    # a process named upsmon, so nutstats takes NUT as running
-    if [ -z "${UPSMON:-}" ]; then cp "$(command -v sleep)" $T/upsmon; $T/upsmon 600 & UPSMON=$!; fi
+    install -m 755 "$SRC/source/nut-dw/etc/rc.d/rc.nut" /etc/rc.d/rc.nut
+    # a running /usr/sbin/upsmon, so nutstats (which asks rc.nut) takes NUT as running
+    if [ -z "${UPSMON:-}" ]; then cp "$(command -v sleep)" /usr/sbin/upsmon; /usr/sbin/upsmon 600 & UPSMON=$!; fi
     # rm stand-in: pauses where the test asks for it, to place two runs exactly
     fake $T/bin/rm <<F
 #!/bin/sh

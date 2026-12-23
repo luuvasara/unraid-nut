@@ -144,7 +144,7 @@ for f in $DEBUGROOT/RAM/upsd.users.txt $DEBUGROOT/USB/upsd.users.txt $DEBUGROOT/
 done
 
 # include UPS information in package, if NUT services are running
-if pgrep -x upsmon >/dev/null 2>&1; then
+if /etc/rc.d/rc.nut host_pids upsmon >/dev/null; then
     [ -x /usr/bin/upsc ] && /usr/bin/upsc "$NAME"@"$IPADDR" > $DEBUGROOT/PLUGIN/"$NAME".dev.txt 2>&1
     [ -x /usr/bin/upscmd ] && /usr/bin/upscmd -l "$NAME"@"$IPADDR" > $DEBUGROOT/PLUGIN/"$NAME".cmd.txt 2>&1
     redact_sed $DEBUGROOT/PLUGIN/"$NAME".dev.txt '/device.serial/c\device.serial: REMOVED'
@@ -175,7 +175,7 @@ for f in $DEBUGROOT/PLUGIN/nut-syslog-file.txt $DEBUGROOT/PLUGIN/nut-syslog-spam
 done
 
 # check if APC daemon is also running which could cause problems with NUT
-if pgrep -x apcupsd >/dev/null 2>&1; then
+if pgrep --ns 1 --nslist pid,mnt -x apcupsd >/dev/null 2>&1; then
     touch $DEBUGROOT/PLUGIN/apcupsd-also-running 2>&1
 fi
 

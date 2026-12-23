@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nut-dw">
 <!ENTITY author    "luuvasara (fork of desertwitch, davidcoulson)">
-<!ENTITY version   "2026.12.23a">
+<!ENTITY version   "2026.12.23b">
 <!ENTITY launch    "Settings/NUTsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-nut/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME "nut-plugin-2026.12.23a-x86_64-1">
-<!ENTITY plgMD5 "4e56bf1faa04bdd8a505e5ab37772713">
+<!ENTITY plgNAME "nut-plugin-2026.12.23b-x86_64-1">
+<!ENTITY plgMD5 "e9c5ee7a140d4c772361cc8fec399961">
 <!ENTITY nutNEW    "nut-2.8.5.1711_g1c4ab78c6-x86_64-3_andrebrait">
 <!ENTITY nutNEWMD5 "ba6cb364ff039390c41da0a581069dc8">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
@@ -22,6 +22,11 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-nut/issues">
 
 <CHANGES>
+###2026.12.23b
+- Stopping, restarting, updating or removing NUT ends only this server's own NUT processes. Before, it also ended upsmon and upsd inside Docker containers (ex. Nutify's own monitor), because the server sees container processes under the same names; such an app then missed UPS events until it was restarted.
+- Starting NUT no longer takes an upsmon or upsd in a container for this server's own. Before, NUT could report "upsmon is running" and leave this server without its monitor, so it would not shut down on low battery. The NUT Commands page, the statistics and the debug package check the same way.
+- An outdated pid file (left after a crash) is removed at start and stop. Before, with the NUT 2.7.4 backend an unrelated process that had been given the same number was ended, and with the current one a stop reported that NUT was still running.
+
 ###2026.12.23a
 - The Plugins page shows the same picture as Community Applications. It showed the plain acorn of the original plugin, so the fork could not be told apart from it.
 - About tab: https addresses in the change list are links; before, they had to be copied by hand.
@@ -592,7 +597,30 @@ if [ -f /boot/config/plugins/nut.plg ] || [ -f /boot/config/plugins/nut-2.8.0.pl
     exit 1
 fi
 
-pgrep -x upsmon >/dev/null 2>&amp;1 &amp;&amp; UPSMON_WAS_RUNNING="YES"
+# Only this server's own processes count: pgrep, pkill and killall also see the processes inside containers (Nutify runs
+# an upsmon of its own). The rc.nut called below is the one of the installed version, and up to 2026.12.23a it ended
+# those as well, so it gets these three functions in place of the commands (also in the safety check below).
+cat >/var/run/&name;/host-only.sh &lt;&lt;'EOF'
+pgrep() { command pgrep --ns 1 --nslist pid,mnt "$@"; }
+pkill() { command pkill --ns 1 --nslist pid,mnt "$@"; }
+killall() { if [ "$1" == "-9" ]; then shift; pkill -9 -x "$1"; else pkill -x "$1"; fi; }
+export -f pgrep pkill killall
+EOF
+. /var/run/&name;/host-only.sh
+
+pgrep -x upsmon >/dev/null &amp;&amp; UPSMON_WAS_RUNNING="YES"
+
+# "upsmon -c stop" and "upsdrvctl stop" signal the process in the pid file: remove those that are not about NUT here
+for f in /var/run/nut/*.pid; do
+    [ -e "$f" ] || continue
+    pid=$(tr -cd '0-9' &lt;"$f")
+    exe=$(readlink "/proc/$pid/exe" 2>/dev/null); exe=${exe% (deleted)}; exe=${exe##*/}
+    b=${f##*/}
+    if [ -n "$pid" ] &amp;&amp; [ -n "$exe" ] &amp;&amp; { [ "$b" == "$exe.pid" ] || [ "${b#"$exe"-}" != "$b" ]; } \
+        &amp;&amp; [ "/proc/$pid/ns/pid" -ef /proc/1/ns/pid ] &amp;&amp; [ "/proc/$pid/ns/mnt" -ef /proc/1/ns/mnt ]; then continue; fi
+    rm -f "$f"
+done
+
 echo "Making sure all existing NUT services are stopped (before install/upgrade)..."
 if [ -x /etc/rc.d/rc.nut ]; then
     if ! /etc/rc.d/rc.nut stop >/dev/null 2>&amp;1; then
@@ -601,13 +629,18 @@ if [ -x /etc/rc.d/rc.nut ]; then
         echo "WARNING: IN CASE OF PROBLEMS, please REBOOT YOUR SYSTEM to complete any upgrades."
         echo "WARNING:"
     fi
-    killall nut-poller >/dev/null 2>&amp;1
+    killall nut-poller >/dev/null
 fi
+unset -f pgrep pkill killall
 
 # if the upgrade fails after this point (e.g. a download error), nothing else restarts NUT
 if [ "$UPSMON_WAS_RUNNING" == "YES" ]; then
     echo "Scheduling a safety check to restart NUT in 10 minutes if the upgrade does not complete..."
-    at -M now + 10 minutes &lt;&lt;&lt; "pgrep -x upsmon >/dev/null 2>&amp;1 || /etc/rc.d/rc.nut start 2>&amp;1 | logger -t \"rc.nut\"" >/dev/null 2>&amp;1
+    cat >/var/run/&name;/restart-check.sh &lt;&lt;'EOF'
+. /var/run/&name;/host-only.sh
+pgrep -x upsmon >/dev/null || /etc/rc.d/rc.nut start 2>&amp;1 | logger -t "rc.nut"
+EOF
+    at -M now + 10 minutes &lt;&lt;&lt; "bash /var/run/&name;/restart-check.sh" >/dev/null 2>&amp;1
 fi
 
 if [ -x /etc/rc.d/rc.nutstats ]; then
@@ -948,7 +981,7 @@ if [ -x /etc/rc.d/rc.nut ]; then
         echo "WARNING: IN CASE OF PROBLEMS, please REBOOT YOUR SYSTEM to remove any remaining packages."
         echo "WARNING:"
     fi
-    killall nut-poller >/dev/null 2>&amp;1
+    pkill --ns 1 --nslist pid,mnt -x nut-poller
 fi
 
 # the firewall rule of "Allow Docker Containers to Read the UPS" (rc.nut stop keeps it while the setting is on)
