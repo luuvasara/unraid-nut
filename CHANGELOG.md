@@ -2,6 +2,10 @@
 
 Copied by the build from the <CHANGES> block of plugin/nut-dw.plg; edit the .plg, not this file.
 
+## 2026.12.23a
+- The Plugins page shows the same picture as Community Applications. It showed the plain acorn of the original plugin, so the fork could not be told apart from it.
+- About tab: https addresses in the change list are links; before, they had to be copied by hand.
+
 ## 2026.12.13b
 - New setting "Allow Docker Containers to Read the UPS" (Settings, NUT Settings, default No). With Yes, an app in a Docker container on the Bridge network (ex. Nutify as a NUT network client) can read this UPS while this server's NUT keeps the UPS and the shutdown, so the app needs no USB access and no privileged container.
 - With Yes, upsd also listens on the Docker bridge address (docker0, ex. 172.17.0.1), and the setting adds no LAN address: a firewall rule drops port 3493 on the bridge address for anything that does not come from the Docker bridge. Docker starts after NUT, so upsd starts listening there when Docker has started with the array (upsd restarts once); after starting Docker by hand, press "Restart Nut". If the bridge address is gone when upsd starts, upsd starts without it, so this server stays protected.

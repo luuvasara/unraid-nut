@@ -279,5 +279,9 @@ V=$(nut_tree_version 2>/dev/null)
 ok '[ "$V" = 2.7.4.1 ]' "build-nut control: a version written in AC_INIT is read as before (got '$V')"
 cd /
 
+# the picture on the Plugins page is made from icon.png, which the store shows, at 96x96: its text names icon.png's sha256
+I=$SRC/source/nut-dw/usr/local/emhttp/plugins/nut-dw/images/nut-dw.png
+if [ -s "$I" ] && grep -aqF "icon.png sha256 $(sha256sum <"$SRC/icon.png" | cut -d' ' -f1)" "$I" && [ "$(od -An -tx1 -j16 -N8 "$I" | tr -d ' \n')" = 0000006000000060 ] && grep -q '/main/icon.png<' "$SRC/plugins/nut-dw.xml"; then echo "ok   picture is the store icon, 96x96"; else echo "FAIL picture differs from the store icon"; fail=1; fi
+
 [ $fail = 0 ] && echo "ALL PASSED" || echo FAILED
 exit $fail
